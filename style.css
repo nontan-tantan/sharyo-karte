@@ -314,6 +314,37 @@ td.col-shaken .item-badge{ margin-left:6px; padding:2px 8px; font-size:11px; }
 /* 車両詳細：変更履歴 */
 .history-count{ font-size:12px; color:var(--ink-faint); margin:0 0 6px; }
 .history-list{ list-style:none; margin:0; padding:0; }
+/* 整備・修理タブ */
+.repair-head{ display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:8px; }
+.repair-summary-main{ margin:0; font-size:14px; font-weight:700; color:var(--accent-strong); }
+.repair-chips{ display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 0; }
+.repair-chips span{ font-size:11px; padding:2px 9px; border-radius:999px; background:var(--accent-soft); color:var(--accent-strong); }
+.repair-list{ list-style:none; margin:0; padding:0; }
+.repair-item{ padding:14px 0; border-bottom:1px solid var(--border); }
+.repair-item:last-child{ border-bottom:none; }
+.repair-top{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.repair-date{ font-family:"JetBrains Mono", monospace; font-size:12px; color:var(--ink-muted); margin-right:4px; }
+.repair-tag{ font-size:11px; font-weight:600; padding:2px 8px; border-radius:6px; background:var(--surface-2); color:var(--ink-muted); border:1px solid var(--border); }
+.repair-tag.is-category{ background:var(--accent-soft); color:var(--accent-strong); border-color:transparent; }
+.repair-tag.is-danger{ background:var(--danger-soft); color:var(--danger); border-color:transparent; }
+.repair-tag.is-caution{ background:#FFF6E8; color:var(--warning); border-color:transparent; }
+.repair-tag.is-muted{ color:var(--ink-faint); }
+.repair-cost{ margin-left:auto; font-size:13px; font-weight:700; }
+.repair-desc{ margin-top:6px; font-size:14px; }
+.repair-meta{ margin-top:4px; font-size:11px; color:var(--ink-faint); }
+.repair-actions{ display:flex; gap:14px; margin-top:6px; }
+.repair-form{ display:grid; grid-template-columns:1fr 1fr; gap:10px 14px; margin-bottom:12px; }
+.repair-form label{ display:flex; flex-direction:column; gap:4px; font-size:12px; font-weight:600; color:var(--ink-muted); }
+.repair-form label.is-wide, .repair-form .repair-severity-hint{ grid-column:1 / -1; }
+.repair-form .repair-severity-hint{ margin:-4px 0 0; }
+.repair-form input[type="text"], .repair-form input[type="date"], .repair-form input[type="number"], .repair-form select{ font:inherit; font-size:13px; font-weight:400; padding:9px 12px; border:1px solid var(--border-strong); border-radius:7px; background:var(--surface); color:var(--ink); }
+.repair-form .repair-check{ flex-direction:row; align-items:center; gap:6px; }
+.repair-dialog .form-error{ margin:0 0 16px; }
+.repair-dialog h2{ color:var(--accent-strong); }
+.repair-dialog .view-actions{ justify-content:flex-end; }
+.btn-small[hidden]{ display:none; }
+@media (max-width: 640px){ .repair-form{ grid-template-columns:1fr; } }
+
 .history-item{ padding:14px 0; border-bottom:1px solid var(--border); }
 .history-item:last-child{ border-bottom:none; }
 .history-item .meta{ display:flex; gap:10px; font-size:11px; color:var(--ink-faint); font-family:"JetBrains Mono", monospace; margin-bottom:4px; }
@@ -379,7 +410,7 @@ td.col-shaken .item-badge{ margin-left:6px; padding:2px 8px; font-size:11px; }
   .card-head{ padding:20px; }
   .card-head-top{ flex-direction:column; align-items:flex-start; gap:10px; }
   .tab-bar{ overflow-x:auto; }
-  .tab-button{ flex:1 0 auto; padding:14px 12px; white-space:nowrap; }
+  .tab-button{ flex:1 0 auto; padding:14px 9px; font-size:12px; white-space:nowrap; }
   .tab-icon{ display:none; }
   .tab-panel{ padding:20px; }
   .field-grid{ grid-template-columns:1fr; row-gap:4px; }

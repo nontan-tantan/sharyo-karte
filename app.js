@@ -581,6 +581,8 @@ document.getElementById("vehicle-form").addEventListener("submit", async (event)
     const existing = getVehicles().find((v) => v.id === id);
     vehicle.history = existing ? existing.history || [] : [];
     vehicle.formerIds = existing ? existing.formerIds || [] : [];
+    // フォームにない情報（修理の記録など）は、そのまま引き継ぐ
+    vehicle.repairs = existing ? existing.repairs || [] : [];
     const changes = existing ? describeChanges(existing, vehicle) : [];
 
     vehicle.history.unshift({
@@ -592,6 +594,7 @@ document.getElementById("vehicle-form").addEventListener("submit", async (event)
     updateVehicle(vehicle);
   } else {
     vehicle.formerIds = [];
+    vehicle.repairs = [];
     vehicle.history = [{ date: todayString(), time: nowTimeString(), note: "新規登録", editor }];
     saveVehicle(vehicle);
   }
@@ -775,8 +778,225 @@ function renderVehicleDetail() {
   );
 
   renderHistory(vehicle.history || []);
+  renderRepairs(vehicle);
 
   showDetailTab("basic");
+}
+
+// 整備・修理タブ
+
+function formatRepairLine(repair) {
+  return `${repair.date.replace(/-/g, "/")} ${repair.category}「${repair.description}」${repair.cost !== "" ? `（${formatYen(repair.cost)}）` : ""}`;
+}
+
+function renderRepairs(vehicle) {
+  const repairs = [...(vehicle.repairs || [])].sort((a, b) => b.date.localeCompare(a.date));
+  const counted = repairs.filter((r) => r.severity !== "軽微");
+  const total = repairs.reduce((sum, r) => sum + (Number(r.cost) || 0), 0);
+
+  const summary = document.getElementById("repair-summary");
+  summary.innerHTML = "";
+  const main = document.createElement("p");
+  main.className = "repair-summary-main";
+  main.textContent = repairs.length
+    ? `修理 ${counted.length}回（ほかに軽微な修理 ${repairs.length - counted.length}回）　費用の合計 ${total.toLocaleString("ja-JP")}円`
+    : "修理の記録はまだありません";
+  summary.appendChild(main);
+  if (counted.length) {
+    const chips = document.createElement("p");
+    chips.className = "repair-chips";
+    REPAIR_CATEGORIES.forEach((category) => {
+      const n = counted.filter((r) => r.category === category).length;
+      if (!n) return;
+      const chip = document.createElement("span");
+      chip.textContent = `${category} ${n}回`;
+      chips.appendChild(chip);
+    });
+    summary.appendChild(chips);
+  }
+  document.getElementById("repair-add").hidden = isCancelled(vehicle);
+
+  const list = document.getElementById("repair-list");
+  list.innerHTML = "";
+  repairs.forEach((repair) => {
+    const li = document.createElement("li");
+    li.className = "repair-item";
+
+    const top = document.createElement("div");
+    top.className = "repair-top";
+    const date = document.createElement("span");
+    date.className = "repair-date";
+    date.textContent = repair.date.replace(/-/g, "/");
+    top.appendChild(date);
+    const tags = [
+      [repair.category, "is-category"],
+      [`重要度：${repair.severity}`, repair.severity === "重要" ? "is-danger" : repair.severity === "軽微" ? "is-muted" : ""],
+      ...(isHighCostRepair(repair) ? [["高額", "is-danger"]] : []),
+      ...(repair.accident ? [["事故による修理", "is-caution"]] : []),
+    ];
+    tags.forEach(([text, cls]) => {
+      const tag = document.createElement("span");
+      tag.className = `repair-tag ${cls}`;
+      tag.textContent = text;
+      top.appendChild(tag);
+    });
+    const cost = document.createElement("span");
+    cost.className = "repair-cost";
+    cost.textContent = repair.cost !== "" ? formatYen(repair.cost) : "費用 未入力";
+    top.appendChild(cost);
+
+    const desc = document.createElement("div");
+    desc.className = "repair-desc";
+    desc.textContent = repair.description;
+
+    const meta = document.createElement("div");
+    meta.className = "repair-meta";
+    meta.textContent = [repair.shop && `整備工場：${repair.shop}`, repair.invoice && `請求書：${repair.invoice}`, `入力：${repair.editor}`]
+      .filter(Boolean).join("　");
+
+    li.appendChild(top);
+    li.appendChild(desc);
+    li.appendChild(meta);
+    if (!isCancelled(vehicle)) {
+      const actions = document.createElement("div");
+      actions.className = "repair-actions";
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "btn-link";
+      edit.textContent = "修正";
+      edit.addEventListener("click", () => openRepairDialog(repair));
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "btn-link";
+      remove.textContent = "削除";
+      remove.addEventListener("click", () => deleteRepairRecord(repair));
+      actions.appendChild(edit);
+      actions.appendChild(remove);
+      li.appendChild(actions);
+    }
+    list.appendChild(li);
+  });
+}
+
+// 修理の記録の入力画面。repair を渡すと修正、渡さなければ追加
+let editingRepair = null;
+
+function fillOptions(select, values) {
+  select.innerHTML = "";
+  values.forEach((value) => {
+    const option = document.createElement("option");
+    option.textContent = value;
+    select.appendChild(option);
+  });
+}
+
+function openRepairDialog(repair = null) {
+  editingRepair = repair;
+  fillOptions(document.getElementById("repair-category"), REPAIR_CATEGORIES);
+  fillOptions(document.getElementById("repair-severity"), REPAIR_SEVERITIES);
+  document.getElementById("repair-title").textContent = repair ? "修理の記録を修正する" : "修理を記録する";
+  document.getElementById("repair-submit").textContent = repair ? "修正を保存する" : "記録する";
+  document.getElementById("repair-date").value = repair ? repair.date : todayString();
+  document.getElementById("repair-category").value = repair ? repair.category : "その他";
+  document.getElementById("repair-severity").value = repair ? repair.severity : "通常";
+  document.getElementById("repair-description").value = repair ? repair.description : "";
+  document.getElementById("repair-cost").value = repair ? repair.cost : "";
+  document.getElementById("repair-shop").value = repair ? repair.shop : "";
+  document.getElementById("repair-invoice").value = repair ? repair.invoice : "";
+  document.getElementById("repair-accident").checked = repair ? repair.accident : false;
+  document.getElementById("repair-editor-dept").innerHTML = document.getElementById("field-editor-dept").innerHTML;
+  document.getElementById("repair-editor-name").value = "";
+  fillLastEditor("repair-editor-dept", "repair-editor-name");
+  document.getElementById("repair-error").hidden = true;
+  document.getElementById("repair-dialog").showModal();
+}
+
+const REPAIR_FIELDS = [
+  ["date", "実施日", (v) => v.replace(/-/g, "/")],
+  ["category", "修理箇所"],
+  ["severity", "重要度"],
+  ["description", "修理内容"],
+  ["cost", "費用", (v) => (v === "" ? "未入力" : formatYen(v))],
+  ["shop", "整備工場"],
+  ["invoice", "請求書の番号・メモ"],
+  ["accident", "事故による修理", (v) => (v ? "はい" : "いいえ")],
+];
+
+function afterRepairChange(message) {
+  document.getElementById("repair-dialog").close();
+  renderVehicleDetail();
+  showDetailTab("repairs");
+  showToast(message);
+}
+
+document.getElementById("repair-add").addEventListener("click", () => openRepairDialog());
+document.getElementById("repair-close").addEventListener("click", () => {
+  document.getElementById("repair-dialog").close();
+});
+
+document.getElementById("repair-submit").addEventListener("click", () => {
+  const errorEl = document.getElementById("repair-error");
+  const value = (id) => document.getElementById(id).value;
+  const repair = {
+    id: editingRepair ? editingRepair.id : newRepairId(),
+    date: value("repair-date"),
+    category: value("repair-category"),
+    severity: value("repair-severity"),
+    description: normalizeText(value("repair-description")),
+    cost: value("repair-cost"),
+    shop: normalizeText(value("repair-shop")),
+    invoice: normalizeText(value("repair-invoice")),
+    accident: document.getElementById("repair-accident").checked,
+    editor: "",
+  };
+  const editorName = normalizeText(value("repair-editor-name"));
+  const editorDept = value("repair-editor-dept");
+  const missing = [[!repair.date, "実施日"], [!repair.description, "修理内容"], [!editorName, "入力した人の名前"]]
+    .filter(([isMissing]) => isMissing).map(([, label]) => label);
+  if (missing.length) {
+    errorEl.textContent = `次の項目を入力してください：${missing.join("、")}`;
+    errorEl.hidden = false;
+    return;
+  }
+  if (repair.cost !== "" && Number(repair.cost) < 0) {
+    errorEl.textContent = "費用は0以上の数字で入力してください。";
+    errorEl.hidden = false;
+    return;
+  }
+  if (!confirmEditorName(editorName)) return;
+  setLastEditor(editorDept, editorName);
+  repair.editor = `${editorName}（${editorDept}）`;
+
+  let note;
+  if (editingRepair) {
+    const changes = REPAIR_FIELDS.filter(([key]) => String(editingRepair[key]) !== String(repair[key]))
+      .map(([key, label, format = (v) => v || "未入力"]) => `${label}を「${format(editingRepair[key])}」から「${format(repair[key])}」に変更`);
+    if (!changes.length) {
+      document.getElementById("repair-dialog").close();
+      return;
+    }
+    note = `修理の記録を修正：${formatRepairLine(editingRepair)}\n${changes.join("\n")}`;
+  } else {
+    note = `修理を記録：${formatRepairLine(repair)}`;
+  }
+  saveRepair(currentVehicleId, repair, { date: todayString(), time: nowTimeString(), note, editor: repair.editor });
+  afterRepairChange(editingRepair ? "修理の記録を修正しました。" : "修理を記録しました。");
+});
+
+function deleteRepairRecord(repair) {
+  const ok = window.confirm(`次の修理の記録を削除します。よろしいですか？\n\n${formatRepairLine(repair)}\n\n（削除したことは変更履歴に残ります）`);
+  if (!ok) return;
+  const last = getLastEditor();
+  const editor = last ? `${last.name}（${last.dept}）` : "不明";
+  saveRepair(currentVehicleId, null, {
+    date: todayString(),
+    time: nowTimeString(),
+    note: `修理の記録を削除：${formatRepairLine(repair)}`,
+    editor,
+  }, repair.id);
+  renderVehicleDetail();
+  showDetailTab("repairs");
+  showToast("修理の記録を削除しました。");
 }
 
 function renderHistory(history) {

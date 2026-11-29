@@ -213,6 +213,7 @@
           <button type="button" class="tab-button" role="tab" data-tab="basic"><svg class="tab-icon" aria-hidden="true"><use href="#i-clipboard"/></svg>基本情報</button>
           <button type="button" class="tab-button" role="tab" data-tab="own"><svg class="tab-icon" aria-hidden="true"><use href="#i-car"/></svg>所有／リース</button>
           <button type="button" class="tab-button" role="tab" data-tab="insurance"><svg class="tab-icon" aria-hidden="true"><use href="#i-shield"/></svg>保険</button>
+          <button type="button" class="tab-button" role="tab" data-tab="repairs"><svg class="tab-icon" aria-hidden="true"><use href="#i-wrench"/></svg>整備・修理</button>
           <button type="button" class="tab-button" role="tab" data-tab="history"><svg class="tab-icon" aria-hidden="true"><use href="#i-clock"/></svg>変更履歴</button>
         </div>
         <div class="tab-panel" id="panel-basic" role="tabpanel">
@@ -223,6 +224,13 @@
         </div>
         <div class="tab-panel" id="panel-insurance" role="tabpanel" hidden>
           <dl class="field-grid" id="detail-insurance"></dl>
+        </div>
+        <div class="tab-panel" id="panel-repairs" role="tabpanel" hidden>
+          <div class="repair-head">
+            <div class="repair-summary" id="repair-summary"></div>
+            <button type="button" class="btn btn-primary btn-small" id="repair-add">＋ 修理を記録する</button>
+          </div>
+          <ul class="repair-list" id="repair-list"></ul>
         </div>
         <div class="tab-panel" id="panel-history" role="tabpanel" hidden>
           <p class="history-count" id="history-count"></p>
@@ -458,6 +466,31 @@
     <div class="view-actions">
       <button type="button" class="btn btn-secondary" id="merge-cancel">キャンセル</button>
       <button type="button" class="btn btn-primary" id="merge-submit">1台にまとめる</button>
+    </div>
+  </dialog>
+
+  <!-- 修理の記録（追加・修正） -->
+  <dialog id="repair-dialog" class="issue-alert merge-dialog repair-dialog">
+    <h2 id="repair-title">修理を記録する</h2>
+    <div class="repair-form">
+      <label><span>実施日<span class="req">必須</span></span><input type="date" id="repair-date"></label>
+      <label><span>修理箇所<span class="req">必須</span></span><select id="repair-category"></select></label>
+      <label><span>重要度<span class="req">必須</span></span><select id="repair-severity"></select></label>
+      <p class="field-hint repair-severity-hint">軽微：消耗品の交換・定期メンテナンス（例：ヘッドライトの玉切れ）／通常：一般的な修理／重要：安全や走行に関わる修理（例：ブレーキの不具合、エンジン・ミッションの故障）</p>
+      <label class="is-wide"><span>修理内容<span class="req">必須</span></span><input type="text" id="repair-description" placeholder="例：ブレーキパッド交換"></label>
+      <label>費用（円）<input type="number" id="repair-cost" min="0" step="1" placeholder="例：48000"></label>
+      <label>整備工場<input type="text" id="repair-shop" placeholder="例：北斗オートサービス"></label>
+      <label class="is-wide">請求書の番号・メモ<input type="text" id="repair-invoice" placeholder="例：請求書 No.2026-0412"></label>
+      <label class="repair-check"><input type="checkbox" id="repair-accident"> 事故による修理</label>
+    </div>
+    <div class="merge-editor">
+      <select id="repair-editor-dept"></select>
+      <input type="text" id="repair-editor-name" placeholder="入力した人の名前（フルネーム。例：田中 花子）">
+    </div>
+    <p class="form-error" id="repair-error" hidden></p>
+    <div class="view-actions">
+      <button type="button" class="btn btn-secondary" id="repair-close">キャンセル</button>
+      <button type="button" class="btn btn-primary" id="repair-submit">記録する</button>
     </div>
   </dialog>
 

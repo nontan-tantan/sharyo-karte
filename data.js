@@ -92,6 +92,30 @@ function setVehicleCancellation(id, cancellation, historyEntry) {
   saveVehicles(vehicles);
 }
 
+// 修理の記録：1台に複数件持つ（vehicle.repairs）。追加・修正・削除はどれも変更履歴に残す
+const REPAIR_CATEGORIES = ["エンジン系", "ミッション系", "ブレーキ", "足回り", "電装系", "車体・外装", "その他"];
+const REPAIR_SEVERITIES = ["軽微", "通常", "重要"];
+const HIGH_COST_REPAIR = 100000; // この金額（円）以上の修理を「高額」とする
+
+function isHighCostRepair(repair) {
+  return Number(repair.cost) >= HIGH_COST_REPAIR;
+}
+
+function newRepairId() {
+  return `R${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+// repair.id が既存の記録と同じなら置き換え、なければ追加する。repair が null なら repairId の記録を削除する
+function saveRepair(vehicleId, repair, historyEntry, repairId = repair && repair.id) {
+  const vehicles = getVehicles();
+  const vehicle = vehicles.find((v) => v.id === vehicleId);
+  if (!vehicle) return;
+  const repairs = (vehicle.repairs || []).filter((r) => r.id !== repairId);
+  vehicle.repairs = repair ? [...repairs, repair] : repairs;
+  vehicle.history = [historyEntry, ...(vehicle.history || [])];
+  saveVehicles(vehicles);
+}
+
 // 入力の表記ゆれをそろえる（保存時に使う）
 // 英数字・記号・スペースは半角に、連続するスペースは1つにまとめ、前後のスペースは取る
 const DASH_PATTERN = /[‐‑‒–—―−ー]/g;
@@ -155,6 +179,8 @@ function mergeVehicles(keepId, removeId, historyEntry) {
   if (!keep || !remove) return;
 
   keep.formerIds = [...(keep.formerIds || []), remove.id, ...(remove.formerIds || [])];
+  // 修理の記録は両方の分を残す（同じ車両の記録なので、まとめても数は変わらない）
+  keep.repairs = [...(keep.repairs || []), ...(remove.repairs || [])];
   const carriedOver = (remove.history || []).map((entry) => ({
     ...entry,
     note: `［${remove.id}の履歴］${entry.note}`,

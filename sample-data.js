@@ -216,9 +216,47 @@ function buildSampleVehicles() {
 }
 
 // 既存データは残し、空いている車両IDを順に割り当てて追加する。追加したIDの配列を返す
+// サンプルの修理の記録（整備工場名はすべて架空）。キーは buildSampleVehicles の並び順（0始まり）
+function sampleRepair(days, category, severity, description, cost, shop, invoice, accident = false) {
+  return {
+    id: newRepairId(), date: dateFromToday(days), category, severity, description,
+    cost: cost === "" ? "" : String(cost), shop, invoice, accident, editor: "鈴木 一郎（総務部）",
+  };
+}
+
+function buildSampleRepairs() {
+  return {
+    // トヨタ ハイエース：一般的な修理と軽微な交換
+    0: [
+      sampleRepair(-40, "ブレーキ", "通常", "ブレーキパッド交換（前輪）", 38500, "北斗オートサービス", "請求書 No.1021"),
+      sampleRepair(-200, "電装系", "軽微", "ヘッドライトのバルブ交換", 4200, "北斗オートサービス", "請求書 No.0877"),
+    ],
+    // 三菱ふそう キャンター：エンジン・ミッションのトラブルが続いている（警告の確認用）
+    2: [
+      sampleRepair(-25, "ミッション系", "重要", "クラッチ滑りのためクラッチ一式交換", 286000, "道央整備工業", "請求書 No.3312"),
+      sampleRepair(-310, "エンジン系", "重要", "冷却水漏れのためウォーターポンプ交換", 96000, "道央整備工業", "請求書 No.2950"),
+      sampleRepair(-520, "足回り", "通常", "ショックアブソーバー交換（後輪）", 64000, "道央整備工業", "請求書 No.2611"),
+    ],
+    // トヨタ コースター（送迎）
+    8: [
+      sampleRepair(-60, "車体・外装", "通常", "バックで接触したリアバンパーの修理", 82000, "札幌ボディリペア", "請求書 No.0456", true),
+      sampleRepair(-15, "電装系", "通常", "乗降ドアのスイッチ不良を修理", 27500, "北斗オートサービス", "請求書 No.1088"),
+    ],
+    // いすゞ エルガミオ（路線運行・委託）：修理が多い
+    10: [
+      sampleRepair(-20, "ブレーキ", "重要", "エアブレーキのエア漏れ修理", 118000, "道央整備工業", "請求書 No.3340"),
+      sampleRepair(-95, "足回り", "通常", "タイヤ4本交換", 156000, "道央整備工業", "請求書 No.3205"),
+      sampleRepair(-170, "電装系", "通常", "行先表示器の故障修理", 73000, "道央整備工業", "請求書 No.3101"),
+      sampleRepair(-250, "電装系", "軽微", "車内灯の交換", 3800, "道央整備工業", "請求書 No.2980"),
+    ],
+  };
+}
+
 function addSampleVehicles() {
   const addedIds = [];
-  buildSampleVehicles().forEach((vehicle) => {
+  const repairs = buildSampleRepairs();
+  buildSampleVehicles().forEach((vehicle, index) => {
+    vehicle.repairs = repairs[index] || [];
     vehicle.formerIds = [];
     vehicle.id = getNextVehicleId();
     recordIssuedVehicleId(vehicle.id);
