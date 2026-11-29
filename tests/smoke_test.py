@@ -51,7 +51,7 @@ with sync_playwright() as p:
     check("車検満了日の近い順で、期限切れの車が先頭", "超過" in first, first.replace("	", " "))
     page.select_option("#sort-order", "id")
     page.select_option("#filter-attention", "issue")
-    check("「確認が必要な車両だけ」で4台", "4件を表示" in page.inner_text("#list-result-count"), page.inner_text("#list-result-count"))
+    check("「確認が必要な車両だけ」で6台（修理の多い車2台を含む）", "6件を表示" in page.inner_text("#list-result-count"), page.inner_text("#list-result-count"))
     page.select_option("#filter-attention", "")
     for word, vid in (("2187", "V-001"), ("21 87", "V-001"), ("415", "V-002"), ("0415", "V-002")):
         page.fill("#filter-keyword", word)
@@ -95,6 +95,21 @@ with sync_playwright() as p:
     page.click("#vehicle-form button[type=submit]")
     page.wait_for_timeout(300)
     check("更新すると警告が消える", not page.is_visible("#detail-warning"))
+
+    print("修理の多い車の警告")
+    page.click(".main-nav [data-view=list]")
+    page.click("#vehicle-table-body tr:has-text('V-011')")
+    check("修理が多い車に警告が出る", "修理が多い車両です" in page.inner_text("#detail-warning-text"))
+    page.click(".main-nav [data-view=list]")
+    page.click("#vehicle-table-body tr:has-text('V-003')")
+    check("エンジン・ミッションの修理が続く車に危険信号が出る", "エンジン・ミッションの修理が続いています" in page.inner_text("#detail-warning-text"))
+    page.click("#detail-edit")
+    page.fill("#field-editor-name", "試験 花子")
+    confirms = []
+    page.once("dialog", lambda d: (confirms.append(d.message), d.accept()))
+    page.click("#vehicle-form button[type=submit]")
+    page.wait_for_timeout(300)
+    check("修理の多さは、保存のたびには確認しない", not any("修理" in m for m in confirms), " / ".join(confirms))
 
     print("整備・修理")
     page.click(".main-nav [data-view=list]")

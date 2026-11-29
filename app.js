@@ -603,7 +603,8 @@ document.getElementById("vehicle-form").addEventListener("submit", async (event)
   }
 
   // 重複は上で確認済みのため、それ以外の要確認だけを確認する
-  const issues = getVehicleIssues(vehicle).filter((issue) => issue.type !== "duplicate");
+  // 重複は上で確認済み。修理の多さは車両の情報を編集しても変わらないため、保存のたびには聞かない
+  const issues = getVehicleIssues(vehicle).filter((issue) => issue.type !== "duplicate" && issue.type !== "repair");
   if (issues.length) {
     const lines = issues.map((issue) => `・${issue.title}\n　${issue.detail}`).join("\n");
     const ok = window.confirm(`この内容は「確認が必要」な状態になります。\n\n${lines}\n\nこのまま保存しますか？`);
