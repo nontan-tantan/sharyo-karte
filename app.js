@@ -1815,10 +1815,7 @@ function toCsv(rows) {
 // 車両一覧のCSV書き出し：取り込みのひな形と同じ見出しの列を先に並べ、別のブラウザへの引っ越しにも使えるようにする
 function vehicleExportRows(vehicles, allVehicles) {
   const yesNo = (value) => (value ? "あり" : "なし");
-  const extraHeaders = [
-    "保険料の年額（円）", "売却日・廃車日", "売却先・引取業者", "売却金額（円）", "修理回数", "修理費用の合計（円）",
-    "報告グループ", "確認が必要な内容", "登録取消",
-  ];
+  const extraHeaders = ["保険料の年額（円）", "修理回数", "修理費用の合計（円）", "報告グループ", "確認が必要な内容", "登録取消"];
   const header = ["社内車両ID", ...IMPORT_COLUMNS.map((c) => c.label), ...extraHeaders];
   const rows = vehicles.map((v) => {
     const ins = v.insurance || {};
@@ -1845,6 +1842,10 @@ function vehicleExportRows(vehicles, allVehicles) {
       insuranceEnd: ins.active ? slash(period.end) : "",
       premiumCycle: ins.active ? ins.premiumCycle || "年払い" : "",
       premium: ins.active ? ins.premium : "",
+      disposalDate: slash(disposal.date),
+      disposalPartner: disposal.partner || "",
+      disposalAmount: disposal.amount || "",
+      disposalNote: disposal.note || "",
     };
     const annual = ins.active && ins.premium !== "" && ins.premium != null
       ? Number(ins.premium) * (ins.premiumCycle === "月払い" ? 12 : 1)
@@ -1853,9 +1854,6 @@ function vehicleExportRows(vehicles, allVehicles) {
       v.id,
       ...IMPORT_COLUMNS.map((c) => values[c.key]),
       annual,
-      slash(disposal.date),
-      disposal.partner || "",
-      disposal.amount || "",
       repairs.length,
       repairs.reduce((sum, r) => sum + (Number(r.cost) || 0), 0),
       reportGroupNames(v.reportGroups).join("、"),

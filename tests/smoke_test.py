@@ -210,9 +210,10 @@ with sync_playwright() as p:
 
     print("CSVの一括取込")
     csv = (
-        "これまでの管理番号,車種,ナンバー,使用部署,稼働状態,車検満了日,所有／リース,リース開始日,リース終了日,保険契約\r\n"
-        "号車 1,日野 ポンチョ,札幌200 か 1-01,運行管理部,稼働中,2028/1/1,リース,2025/1/1,2030/1/1,なし\r\n"
-        "号車 2,,札幌200 か 1-02,運行管理部,稼働中,2028/1/1,所有,,,なし\r\n"
+        "これまでの管理番号,車種,ナンバー,使用部署,稼働状態,車検満了日,所有／リース,リース開始日,リース終了日,保険契約,売却日・廃車日,売却先・引取業者,売却金額（円）\r\n"
+        "号車 1,日野 ポンチョ,札幌200 か 1-01,運行管理部,稼働中,令和10年1月1日,リース,R7.1.1,2030/1/1,なし,,,\r\n"
+        "号車 2,,札幌200 か 1-02,運行管理部,稼働中,2028/1/1,所有,,,なし,,,\r\n"
+        "号車 3,日野 リエッセ,札幌200 か 1-03,運行管理部,売却済,,所有,,,なし,令和8年10月1日,北斗オートセンター,\"350,000\"\r\n"
     ).encode("cp932")
     with tempfile.NamedTemporaryFile(suffix=".csv", delete=False) as f:
         f.write(csv)
@@ -220,11 +221,14 @@ with sync_playwright() as p:
     page.click("#open-import")
     page.set_input_files("#import-file", f.name)
     page.wait_for_timeout(300)
-    check("取り込める行とエラーの行を分ける", "取り込める車両：1台" in page.inner_text("#import-summary"), page.inner_text("#import-summary"))
+    check("取り込める行とエラーの行を分ける", "取り込める車両：2台" in page.inner_text("#import-summary"), page.inner_text("#import-summary"))
     page.click("#import-submit")
     page.wait_for_timeout(300)
     imported = page.evaluate("getVehicles().find(v => v.legacyNumber === '号車 1')")
     check("取り込んだ車両がリースとして入る", bool(imported) and imported["ownership"] == "リース")
+    check("和暦の日付が読める", bool(imported) and imported["shakenExpiresAt"] == "2028-01-01" and imported["lease"]["start"] == "2025-01-01")
+    sold = page.evaluate("getVehicles().find(v => v.legacyNumber === '号車 3')")
+    check("売却の情報も取り込める", bool(sold) and sold["disposal"]["date"] == "2026-10-01" and sold["disposal"]["amount"] == "350000")
 
     print("スマホ幅")
     page.set_viewport_size({"width": 390, "height": 844})

@@ -20,6 +20,11 @@ const IMPORT_COLUMNS = [
   { key: "insuranceEnd", label: "保険の契約終了日", example: "2027/3/31" },
   { key: "premiumCycle", label: "保険料の支払方法", example: "年払い", note: "年払い／月払い" },
   { key: "premium", label: "保険料", example: "98400", note: "1回あたりの金額（円）" },
+  // 売却済・廃車の車両だけ入力する（一覧のCSV書き出しと同じ見出し）
+  { key: "disposalDate", label: "売却日・廃車日", example: "" },
+  { key: "disposalPartner", label: "売却先・引取業者", example: "" },
+  { key: "disposalAmount", label: "売却金額（円）", example: "", note: "売却済のときだけ" },
+  { key: "disposalNote", label: "売却・廃車の理由・メモ", example: "" },
 ];
 
 const IMPORT_EXAMPLE_MARK = "【記入例】";
@@ -83,13 +88,27 @@ function parseCsv(text) {
   return rows;
 }
 
-// 日付を YYYY-MM-DD にそろえる（2026/4/1、2026-04-01、2026.4.1、2026年4月1日）。読めなければ null
+// 和暦の元号と、元年の前の年（令和元年＝2019年、平成元年＝1989年）
+const ERA_BASE_YEARS = { 令和: 2018, R: 2018, 平成: 1988, H: 1988 };
+
+// 日付を YYYY-MM-DD にそろえる。読めなければ null
+// 西暦（2026/4/1、2026-04-01、2026.4.1、2026年4月1日）と和暦（令和8年4月1日、R8.4.1、令和元年5月1日、平成30年4月1日）を受け付ける
 function normalizeImportDate(value) {
-  const text = normalizeText(value);
+  const text = normalizeText(value).toUpperCase();
   if (!text) return "";
-  const match = /^(\d{4})[\/\-.年](\d{1,2})[\/\-.月](\d{1,2})日?$/.exec(text);
-  if (!match) return null;
-  const [y, m, d] = match.slice(1).map(Number);
+  let y, m, d;
+  const western = /^(\d{4})[\/\-.年](\d{1,2})[\/\-.月](\d{1,2})日?$/.exec(text);
+  const japanese = /^(令和|平成|R|H)\s?(元|\d{1,2})[\/\-.年](\d{1,2})[\/\-.月](\d{1,2})日?$/.exec(text);
+  if (western) {
+    [y, m, d] = western.slice(1).map(Number);
+  } else if (japanese) {
+    const eraYear = japanese[2] === "元" ? 1 : Number(japanese[2]);
+    y = ERA_BASE_YEARS[japanese[1]] + eraYear;
+    m = Number(japanese[3]);
+    d = Number(japanese[4]);
+  } else {
+    return null;
+  }
   const date = new Date(y, m - 1, d);
   if (date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d) return null;
   return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
@@ -130,7 +149,7 @@ function checkImportRows(text, options) {
     const date = (key, label) => {
       const value = normalizeImportDate(get(key));
       if (value === null) {
-        problems.push(`${label}「${get(key)}」を日付として読めません（例：2027/3/31）`);
+        problems.push(`${label}「${get(key)}」を日付として読めません（例：2027/3/31、令和9年3月31日）`);
         return "";
       }
       return value;
@@ -173,7 +192,14 @@ function checkImportRows(text, options) {
         premiumCycle: hasInsurance ? premiumCycle : "",
         premium: hasInsurance ? get("premium").replace(/[,円]/g, "") : "",
       },
-      disposal: { date: "", partner: "", amount: "", note: "" },
+      disposal: isRetired({ status })
+        ? {
+            date: date("disposalDate", "売却日・廃車日"),
+            partner: get("disposalPartner"),
+            amount: status === "売却済" ? get("disposalAmount").replace(/[,円]/g, "") : "",
+            note: get("disposalNote"),
+          }
+        : { date: "", partner: "", amount: "", note: "" },
       formerIds: [],
       history: [],
     };
@@ -186,6 +212,7 @@ function checkImportRows(text, options) {
     if (hasInsurance && !vehicle.insurance.period.end && !problems.some((p) => p.startsWith("保険の契約終了日"))) problems.push("保険契約が「あり」ですが、保険の契約終了日が空欄です");
     if (hasInsurance && vehicle.insurance.company && !companies.includes(vehicle.insurance.company)) problems.push(`保険会社「${vehicle.insurance.company}」は登録されていません（${companies.join("／")}）`);
     if (hasInsurance && vehicle.insurance.premium && !/^\d+$/.test(vehicle.insurance.premium)) problems.push(`保険料「${get("premium")}」は数字で入力してください`);
+    if (vehicle.disposal.amount && !/^\d+$/.test(vehicle.disposal.amount)) problems.push(`売却金額「${get("disposalAmount")}」は数字で入力してください`);
     [[vehicle.lease, "リース終了日がリース開始日より前です"], [vehicle.insurance.period, "保険の契約終了日が契約開始日より前です"]].forEach(([period, message]) => {
       if (period.start && period.end && period.end < period.start) problems.push(message);
     });
