@@ -142,7 +142,7 @@ function collectFieldNotices() {
     const days = daysUntil(date);
     if (days < 0) {
       notices.push({ id, level: "danger", short: `${label}（${-days}日超過）`, text: `${label}を${-days}日過ぎています。${renewText}` });
-    } else if (days <= EXPIRY_ALERT_DAYS) {
+    } else if (days <= getSettings().expiryAlertDays) {
       notices.push({ id, level: "caution", short: `${label}（${expiryBadgeText(days)}）`, text: `${label}まで${days === 0 ? "今日まで" : `あと${days}日`}です。${renewText}` });
     }
   };
@@ -1142,7 +1142,7 @@ function createShakenCell(vehicle) {
   date.textContent = vehicle.shakenExpiresAt.replace(/-/g, "/");
   td.appendChild(date);
   const days = daysUntil(vehicle.shakenExpiresAt);
-  if (days <= EXPIRY_ALERT_DAYS && !isCancelled(vehicle)) {
+  if (days <= getSettings().expiryAlertDays && !isCancelled(vehicle)) {
     const badge = document.createElement("span");
     badge.className = days < 0 ? "item-badge is-overdue" : "item-badge";
     badge.textContent = expiryBadgeText(days);
@@ -1269,8 +1269,6 @@ document.querySelectorAll("[data-view]").forEach((el) => {
 
 // ダッシュボード
 
-const EXPIRY_ALERT_DAYS = 30;
-
 // 今日から期限日までの日数（過ぎていればマイナス）
 function daysUntil(dateString) {
   const [y, m, d] = dateString.split("-").map(Number);
@@ -1296,17 +1294,18 @@ function getVehicleExpiries(vehicle) {
   ]
     .filter(([, date]) => date)
     .map(([label, date, renewText]) => ({ label, days: daysUntil(date), renewText }))
-    .filter(({ days }) => days <= EXPIRY_ALERT_DAYS);
+    .filter(({ days }) => days <= getSettings().expiryAlertDays);
 }
 
 // 期限日が30日以内か過ぎている車両を、期限の近い順に返す（売却済・廃車・登録取消は除く）
 function getExpiringVehicles(vehicles, getDate) {
+  const alertDays = getSettings().expiryAlertDays;
   return vehicles
     .filter((v) => !isRetired(v) && !isCancelled(v))
     .map((v) => ({ vehicle: v, date: getDate(v) }))
     .filter((item) => item.date)
     .map((item) => ({ ...item, days: daysUntil(item.date) }))
-    .filter((item) => item.days <= EXPIRY_ALERT_DAYS)
+    .filter((item) => item.days <= alertDays)
     .sort((a, b) => a.days - b.days);
 }
 
@@ -1489,6 +1488,9 @@ function renderDashboard() {
   document.getElementById("sum-insurance").textContent = insuranceItems.length;
   document.getElementById("sum-shaken").textContent = shakenItems.length;
   document.getElementById("sum-issues").textContent = flagged.length;
+  const hint = `${getSettings().expiryAlertDays}日以内または期限切れ`;
+  document.getElementById("hint-insurance").textContent = hint;
+  document.getElementById("hint-shaken").textContent = hint;
 
   // 期限・要確認が0件のときは注意の色を使わず、要確認のアイコンはチェックにする
   [["sum-insurance", insuranceItems], ["sum-shaken", shakenItems], ["sum-issues", flagged]].forEach(([id, items]) => {
@@ -2179,6 +2181,55 @@ document.getElementById("import-submit").addEventListener("click", () => {
   renderVehicleList();
   const skipped = importChecked.errors.length;
   showToast(`${ids.length}台を取り込みました。` + (skipped ? `エラーのあった${skipped}行は取り込んでいません。` : ""));
+});
+
+// 警告の基準の設定
+
+const SETTING_FIELDS = [
+  ["setting-expiry-days", "expiryAlertDays", "期限の何日前から"],
+  ["setting-high-cost", "highCostRepair", "高額修理の金額"],
+  ["setting-total-years", "repairTotalYears", "修理が多い：直近の年数"],
+  ["setting-total-count", "repairTotalCount", "修理が多い：回数"],
+  ["setting-powertrain-years", "powertrainYears", "エンジン・ミッション：直近の年数"],
+  ["setting-powertrain-count", "powertrainCount", "エンジン・ミッション：回数"],
+];
+
+function fillSettingsForm(settings) {
+  SETTING_FIELDS.forEach(([id, key]) => {
+    document.getElementById(id).value = settings[key];
+  });
+}
+
+document.getElementById("open-settings").addEventListener("click", () => {
+  fillSettingsForm(getSettings());
+  document.getElementById("settings-error").hidden = true;
+  document.getElementById("settings-dialog").showModal();
+});
+document.getElementById("settings-close").addEventListener("click", () => {
+  document.getElementById("settings-dialog").close();
+});
+document.getElementById("settings-default").addEventListener("click", () => {
+  fillSettingsForm(DEFAULT_SETTINGS);
+});
+
+document.getElementById("settings-submit").addEventListener("click", () => {
+  const errorEl = document.getElementById("settings-error");
+  const settings = {};
+  const invalid = [];
+  SETTING_FIELDS.forEach(([id, key, label]) => {
+    const value = Number(normalizeText(document.getElementById(id).value));
+    if (!Number.isInteger(value) || value < 1) invalid.push(label);
+    settings[key] = value;
+  });
+  if (invalid.length) {
+    errorEl.textContent = `1以上の整数で入力してください：${invalid.join("、")}`;
+    errorEl.hidden = false;
+    return;
+  }
+  saveSettings(settings);
+  document.getElementById("settings-dialog").close();
+  renderDashboard();
+  showToast("警告の基準を保存しました。");
 });
 
 // 動作確認用：サンプルデータの追加（sample-data.js を外したときはボタンごと無効）

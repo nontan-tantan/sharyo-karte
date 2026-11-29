@@ -314,6 +314,16 @@ td.col-shaken .item-badge{ margin-left:6px; padding:2px 8px; font-size:11px; }
 /* 車両詳細：変更履歴 */
 .history-count{ font-size:12px; color:var(--ink-faint); margin:0 0 6px; }
 .history-list{ list-style:none; margin:0; padding:0; }
+/* 警告の基準の設定 */
+.settings-link{ margin:18px 0 0; font-size:12px; }
+.settings-dialog h2{ color:var(--accent-strong); }
+.settings-rows p{ margin:0 0 12px; font-size:13px; line-height:2.2; }
+.settings-rows input{ width:64px; font:inherit; font-size:13px; padding:6px 8px; border:1px solid var(--border-strong); border-radius:6px; text-align:right; }
+.settings-rows input.is-wide{ width:110px; }
+.settings-dialog .form-error{ margin:0 0 16px; }
+.settings-dialog .view-actions{ justify-content:flex-end; align-items:center; }
+.settings-default{ margin-right:auto; }
+
 /* 報告画面 */
 #view-report{ max-width:1100px; }
 .report-groups{ margin-bottom:20px; }

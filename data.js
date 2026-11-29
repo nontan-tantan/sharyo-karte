@@ -95,10 +95,8 @@ function setVehicleCancellation(id, cancellation, historyEntry) {
 // 修理の記録：1台に複数件持つ（vehicle.repairs）。追加・修正・削除はどれも変更履歴に残す
 const REPAIR_CATEGORIES = ["エンジン系", "ミッション系", "ブレーキ", "足回り", "電装系", "車体・外装", "その他"];
 const REPAIR_SEVERITIES = ["軽微", "通常", "重要"];
-const HIGH_COST_REPAIR = 100000; // この金額（円）以上の修理を「高額」とする
-
 function isHighCostRepair(repair) {
-  return Number(repair.cost) >= HIGH_COST_REPAIR;
+  return Number(repair.cost) >= getSettings().highCostRepair;
 }
 
 function newRepairId() {
@@ -234,16 +232,27 @@ function findDuplicateVehicles(vehicle, vehicles = getVehicles(), excludeId = ve
   );
 }
 
-// 整合性チェック：要確認の内容を配列で返す（問題なければ空配列）
-// 修理の多い車両の警告の基準（仮の値）。軽微な修理は数えない
-// 車種や会社によって適切な値が違うため、整備工場と相談して変えられるよう1か所にまとめている
-const REPAIR_ALERT = {
-  totalYears: 1, // 直近1年で
-  totalCount: 3, // 修理が3回以上 → 更新を検討
+// 警告の基準（設定）。会社や車種で適切な値が違うため、ダッシュボードの「警告の基準を変える」から変えられる
+// 保存されていない項目は初期値（仮の値）を使う。修理の回数には重要度「軽微」の修理を数えない
+const SETTINGS_KEY = "settings";
+const DEFAULT_SETTINGS = {
+  expiryAlertDays: 30, // 保険・車検の期限の何日前から知らせるか
+  highCostRepair: 100000, // この金額（円）以上の修理を「高額」とする
+  repairTotalYears: 1, // 直近1年で
+  repairTotalCount: 3, // 修理が3回以上 → 更新を検討
   powertrainYears: 3, // 直近3年で
   powertrainCount: 2, // エンジン系・ミッション系の修理が2回以上 → 危険信号
-  powertrainCategories: ["エンジン系", "ミッション系"],
 };
+const POWERTRAIN_CATEGORIES = ["エンジン系", "ミッション系"];
+
+function getSettings() {
+  const raw = localStorage.getItem(SETTINGS_KEY);
+  return { ...DEFAULT_SETTINGS, ...(raw ? JSON.parse(raw) : {}) };
+}
+
+function saveSettings(settings) {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+}
 
 // 今日から years 年前の日付（YYYY-MM-DD）
 function dateYearsAgo(years) {
@@ -254,28 +263,30 @@ function dateYearsAgo(years) {
 
 function repairAlertIssues(vehicle) {
   if (isRetired(vehicle)) return [];
+  const settings = getSettings();
   const counted = (vehicle.repairs || []).filter((r) => r.severity !== "軽微");
   const since = (years) => counted.filter((r) => r.date > dateYearsAgo(years));
   const issues = [];
-  const recent = since(REPAIR_ALERT.totalYears);
-  if (recent.length >= REPAIR_ALERT.totalCount) {
+  const recent = since(settings.repairTotalYears);
+  if (recent.length >= settings.repairTotalCount) {
     issues.push({
       type: "repair",
       title: "修理が多い車両です（更新を検討してください）",
-      detail: `直近${REPAIR_ALERT.totalYears}年で、軽微なものを除く修理が${recent.length}回あります。`,
+      detail: `直近${settings.repairTotalYears}年で、軽微なものを除く修理が${recent.length}回あります。`,
     });
   }
-  const powertrain = since(REPAIR_ALERT.powertrainYears).filter((r) => REPAIR_ALERT.powertrainCategories.includes(r.category));
-  if (powertrain.length >= REPAIR_ALERT.powertrainCount) {
+  const powertrain = since(settings.powertrainYears).filter((r) => POWERTRAIN_CATEGORIES.includes(r.category));
+  if (powertrain.length >= settings.powertrainCount) {
     issues.push({
       type: "repair",
       title: "エンジン・ミッションの修理が続いています（危険信号）",
-      detail: `直近${REPAIR_ALERT.powertrainYears}年で、エンジン系・ミッション系の修理が${powertrain.length}回あります。大きな故障や事故につながるおそれがあるため、点検や車両の更新を整備工場と相談してください。`,
+      detail: `直近${settings.powertrainYears}年で、エンジン系・ミッション系の修理が${powertrain.length}回あります。大きな故障や事故につながるおそれがあるため、点検や車両の更新を整備工場と相談してください。`,
     });
   }
   return issues;
 }
 
+// 整合性チェック：要確認の内容を配列で返す（問題なければ空配列）
 function getVehicleIssues(vehicle, vehicles = getVehicles()) {
   const issues = [];
   if (isCancelled(vehicle)) return issues;
