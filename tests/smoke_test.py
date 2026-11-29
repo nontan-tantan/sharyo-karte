@@ -91,10 +91,10 @@ with sync_playwright() as p:
 
     print("重複の統合")
     page.click("#vehicle-table-body tr:has-text('V-015')")
-    page.click("#detail-warning-text button:has-text('統合する')")
+    page.click("#detail-warning-text button:has-text('1台にまとめる')")
     page.click("#merge-submit")
     page.wait_for_timeout(300)
-    check("統合すると欠番のIDが旧車両IDに残る", "欠番" in page.inner_text("#panel-basic"))
+    check("まとめると、もう一方のIDが「まとめる前の車両ID」に残る", "まとめる前の車両ID" in page.inner_text("#panel-basic"))
 
     print("CSVの一括取込")
     csv = (

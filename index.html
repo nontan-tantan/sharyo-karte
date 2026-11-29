@@ -80,7 +80,7 @@
         <div class="summary-item is-muted"><svg class="summary-icon" aria-hidden="true"><use href="#i-pause"/></svg><div class="num" id="sum-paused">0</div><div class="label">休止中</div></div>
         <div class="summary-item warn is-insurance"><svg class="summary-icon" aria-hidden="true"><use href="#i-shield"/></svg><div class="num" id="sum-insurance">0</div><div class="label">保険期限が近い／超過</div><div class="hint">30日以内または期限切れ</div></div>
         <div class="summary-item warn"><svg class="summary-icon" aria-hidden="true"><use href="#i-wrench"/></svg><div class="num" id="sum-shaken">0</div><div class="label">車検期限が近い／超過</div><div class="hint">30日以内または期限切れ</div></div>
-        <div class="summary-item warn"><svg class="summary-icon" aria-hidden="true"><use id="sum-issues-icon" href="#i-alert"/></svg><div class="num" id="sum-issues">0</div><div class="label">要確認あり</div><div class="hint" title="整合性チェックの結果。保険・車検の期限とは別に数えます">解約漏れ・重複登録の疑い</div></div>
+        <div class="summary-item warn"><svg class="summary-icon" aria-hidden="true"><use id="sum-issues-icon" href="#i-alert"/></svg><div class="num" id="sum-issues">0</div><div class="label">確認が必要</div><div class="hint" title="登録内容の食い違いチェックの結果。保険・車検の期限とは別に数えます">解約漏れ・重複登録の疑い</div></div>
       </div>
 
       <div class="panels">
@@ -95,7 +95,7 @@
       </div>
 
       <div class="panel panel-wide">
-        <div class="panel-head"><h2><svg class="panel-icon is-warn" aria-hidden="true"><use href="#i-alert"/></svg>整合性チェックで要確認となっている車両</h2><span class="count" id="issues-count"></span></div>
+        <div class="panel-head"><h2><svg class="panel-icon is-warn" aria-hidden="true"><use href="#i-alert"/></svg>登録内容の食い違いチェックで確認が必要な車両</h2><span class="count" id="issues-count"></span></div>
         <ul class="item-list" id="issues-list"></ul>
       </div>
 
@@ -119,7 +119,7 @@
           <h1>車両一覧</h1>
         </div>
         <div class="page-actions">
-          <button type="button" class="btn btn-secondary" id="open-import">CSVで一括取込</button>
+          <button type="button" class="btn btn-secondary" id="open-import">CSVでまとめて取り込む</button>
           <button type="button" class="btn btn-primary" data-view="form" data-mode="new">＋ 新規登録</button>
         </div>
       </div>
@@ -319,7 +319,7 @@
         <fieldset>
           <legend><svg class="legend-icon" aria-hidden="true"><use href="#i-car"/></svg>所有／リース</legend>
           <div class="field-row">
-            <label>区分</label>
+            <label>所有かリースか</label>
             <div class="radio-group">
               <label><input type="radio" name="ownership" id="ownership-owned" checked> 所有</label>
               <label><input type="radio" name="ownership" id="ownership-lease"> リース</label>
@@ -380,9 +380,9 @@
         </fieldset>
 
         <fieldset>
-          <legend><svg class="legend-icon" aria-hidden="true"><use href="#i-user"/></svg>操作者情報</legend>
+          <legend><svg class="legend-icon" aria-hidden="true"><use href="#i-user"/></svg>入力した人</legend>
           <div class="field-row">
-            <label for="field-editor-dept">操作者の部署</label>
+            <label for="field-editor-dept">入力した人の部署</label>
             <select id="field-editor-dept" name="editorDept">
               <option>総務部</option>
               <option>営業部</option>
@@ -392,7 +392,7 @@
             </select>
           </div>
           <div class="field-row">
-            <label for="field-editor-name">操作者名<span class="req">必須</span></label>
+            <label for="field-editor-name">入力した人の名前<span class="req">必須</span></label>
             <div>
               <input type="text" id="field-editor-name" name="editorName" placeholder="例：田中 花子">
               <p class="field-hint">同じ部署に同じ苗字の方がいても変更履歴で区別できるよう、フルネームで入力してください。</p>
@@ -414,7 +414,7 @@
 
   <!-- 1日1回の要確認アラート -->
   <dialog id="issue-alert" class="issue-alert">
-    <h2>要確認の車両があります</h2>
+    <h2>確認が必要な車両があります</h2>
     <p class="view-note">以下の車両に確認が必要な項目があります。車両を選ぶと詳細を開きます。</p>
     <ul class="issue-alert-list" id="issue-alert-list"></ul>
     <div class="view-actions">
@@ -434,18 +434,18 @@
 
   <!-- 重複登録の統合 -->
   <dialog id="merge-dialog" class="issue-alert merge-dialog">
-    <h2>重複登録の統合</h2>
-    <p class="view-note">同じナンバーで登録されている2台を1台にまとめます。残す車両を選んでください。もう一方の車両IDは欠番になり、変更履歴は残す車両に引き継がれます。</p>
+    <h2>重複している2台を1台にまとめる</h2>
+    <p class="view-note">同じナンバーで登録されている2台を1台にまとめます。残す車両を選んでください。もう一方の車両IDは使わなくなった番号として残り、変更履歴は残す車両に引き継がれます。</p>
     <div class="merge-options" id="merge-options"></div>
     <div id="merge-diffs"></div>
     <div class="merge-editor">
       <select id="merge-editor-dept"></select>
-      <input type="text" id="merge-editor-name" placeholder="操作者名（フルネーム。例：田中 花子）">
+      <input type="text" id="merge-editor-name" placeholder="入力した人の名前（フルネーム。例：田中 花子）">
     </div>
     <p class="form-error" id="merge-error" hidden></p>
     <div class="view-actions">
       <button type="button" class="btn btn-secondary" id="merge-cancel">キャンセル</button>
-      <button type="button" class="btn btn-primary" id="merge-submit">統合する</button>
+      <button type="button" class="btn btn-primary" id="merge-submit">1台にまとめる</button>
     </div>
   </dialog>
 
@@ -459,7 +459,7 @@
     </div>
     <div class="merge-editor">
       <select id="cancel-editor-dept"></select>
-      <input type="text" id="cancel-editor-name" placeholder="操作者名（フルネーム。例：田中 花子）">
+      <input type="text" id="cancel-editor-name" placeholder="入力した人の名前（フルネーム。例：田中 花子）">
     </div>
     <p class="form-error" id="cancel-error" hidden></p>
     <div class="view-actions">
@@ -469,7 +469,7 @@
   </dialog>
   <!-- CSVでの一括取込 -->
   <dialog id="import-dialog" class="issue-alert merge-dialog import-dialog">
-    <h2>CSVで一括取込</h2>
+    <h2>CSVでまとめて取り込む</h2>
     <ol class="import-steps">
       <li>
         <strong>ひな形をダウンロードして、今の台帳から車両を貼り付けます</strong>
@@ -488,7 +488,7 @@
       <div id="import-preview"></div>
       <div class="merge-editor">
         <select id="import-editor-dept"></select>
-        <input type="text" id="import-editor-name" placeholder="操作者名（フルネーム。例：田中 花子）">
+        <input type="text" id="import-editor-name" placeholder="入力した人の名前（フルネーム。例：田中 花子）">
       </div>
     </div>
     <p class="form-error" id="import-error" hidden></p>

@@ -198,8 +198,8 @@ function checkImportRows(text, options) {
     // 同じナンバー：取り込みは止めず、取り込み後に「要確認」として表示される
     const plateKey = normalizePlate(vehicle.plate);
     const sameInApp = findDuplicateVehicles(vehicle, existing, null);
-    if (sameInApp.length) warnings.push({ line, text: `ナンバー「${vehicle.plate}」の車両が「${sameInApp[0].id}」としてすでに登録されています（取り込み後、要確認になります）` });
-    else if (seenPlates.has(plateKey) && !isRetired(vehicle)) warnings.push({ line, text: `ナンバー「${vehicle.plate}」が${seenPlates.get(plateKey)}行目と同じです（取り込み後、要確認になります）` });
+    if (sameInApp.length) warnings.push({ line, text: `ナンバー「${vehicle.plate}」の車両が「${sameInApp[0].id}」としてすでに登録されています（取り込んだ後、確認が必要な車両として表示されます）` });
+    else if (seenPlates.has(plateKey) && !isRetired(vehicle)) warnings.push({ line, text: `ナンバー「${vehicle.plate}」が${seenPlates.get(plateKey)}行目と同じです（取り込んだ後、確認が必要な車両として表示されます）` });
     if (!isRetired(vehicle)) seenPlates.set(plateKey, line);
 
     // これまでの管理番号が同じ：別の車両に同じ番号が付いていないか確認してもらう

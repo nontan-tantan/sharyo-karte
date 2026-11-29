@@ -50,7 +50,7 @@ function vehicleFieldDefinitions(after) {
     ["売却金額", (v) => dis(v).amount, formatYen, (v) => v.status === "売却済"],
     ["売却・廃車の理由・メモ", (v) => dis(v).note, null, isRetired],
     ["車検満了日", (v) => v.shakenExpiresAt, formatDate],
-    ["所有／リースの区分", (v) => v.ownership],
+    ["所有かリースか", (v) => v.ownership],
     ["購入日", (v) => v.purchaseDate, formatDate, (v) => v.ownership !== "リース"],
     ["リース開始日", (v) => v.lease && v.lease.start, formatDate, (v) => v.ownership === "リース"],
     ["リース終了日", (v) => v.lease && v.lease.end, formatDate, (v) => v.ownership === "リース"],
@@ -278,7 +278,7 @@ function confirmEditorName(name) {
   if (last && last.name === name) return true;
   if (/\s/.test(name) || name.length > 3) return true;
   return window.confirm(
-    `操作者名が「${name}」になっています。\n同じ部署に同じ苗字の方がいると、変更履歴でどなたの操作か区別できなくなります。\n\nこのまま保存しますか？（「キャンセル」を押すとフルネームに直せます）`
+    `入力した人の名前が「${name}」になっています。\n同じ部署に同じ苗字の方がいると、変更履歴でどなたの操作か区別できなくなります。\n\nこのまま保存しますか？（「キャンセル」を押すとフルネームに直せます）`
   );
 }
 
@@ -478,7 +478,7 @@ document.getElementById("vehicle-form").addEventListener("submit", async (event)
   const editor = editorName ? `${editorName}（${editorDept}）` : "";
 
   if (!editorName) {
-    showFormError("操作者名を入力してください。");
+    showFormError("入力した人の名前を入力してください。");
     markInvalidFields(["field-editor-name"]);
     return;
   }
@@ -562,7 +562,7 @@ document.getElementById("vehicle-form").addEventListener("submit", async (event)
       choices: [
         { value: "back", label: "戻って修正する", kind: "secondary" },
         { value: "separate", label: "別の車両として保存", kind: "secondary" },
-        { value: "merge", label: "保存して統合へ進む", kind: "primary" },
+        { value: "merge", label: "保存して1台にまとめる", kind: "primary" },
       ],
     });
     if (choice !== "separate" && choice !== "merge") return;
@@ -573,7 +573,7 @@ document.getElementById("vehicle-form").addEventListener("submit", async (event)
   const issues = getVehicleIssues(vehicle).filter((issue) => issue.type !== "duplicate");
   if (issues.length) {
     const lines = issues.map((issue) => `・${issue.title}\n　${issue.detail}`).join("\n");
-    const ok = window.confirm(`この内容は「要確認」になります。\n\n${lines}\n\nこのまま保存しますか？`);
+    const ok = window.confirm(`この内容は「確認が必要」な状態になります。\n\n${lines}\n\nこのまま保存しますか？`);
     if (!ok) return;
   }
 
@@ -725,14 +725,14 @@ function renderVehicleDetail() {
 
   issues.forEach((issue) => {
     const strong = document.createElement("strong");
-    strong.textContent = `要確認：${issue.title}`;
+    strong.textContent = `確認が必要：${issue.title}`;
     const p = document.createElement("div");
     p.textContent = issue.detail;
     if (issue.type === "duplicate") {
       const mergeButton = document.createElement("button");
       mergeButton.type = "button";
       mergeButton.className = "btn-link warn-action";
-      mergeButton.textContent = `「${issue.duplicateId}」と統合する`;
+      mergeButton.textContent = `「${issue.duplicateId}」と1台にまとめる`;
       mergeButton.addEventListener("click", () => openMergeDialog(vehicle.id, issue.duplicateId));
       p.appendChild(mergeButton);
     }
@@ -743,7 +743,7 @@ function renderVehicleDetail() {
 
   const formerIds = vehicle.formerIds || [];
   fillFieldGrid(document.getElementById("detail-basic"), [
-    ...(formerIds.length ? [["旧車両ID", `${formerIds.join("、")}（欠番）`]] : []),
+    ...(formerIds.length ? [["まとめる前の車両ID", `${formerIds.join("、")}（使わなくなった番号）`]] : []),
     ...(vehicle.legacyNumber ? [["これまでの管理番号", vehicle.legacyNumber]] : []),
     ["車種", vehicle.model],
     ["ナンバー", vehicle.plate],
@@ -757,8 +757,8 @@ function renderVehicleDetail() {
   const lease = vehicle.lease || {};
   fillFieldGrid(document.getElementById("detail-own"),
     vehicle.ownership === "リース"
-      ? [["区分", "リース"], ["契約期間", formatPeriod(lease.start, lease.end)]]
-      : [["区分", "所有"], ["購入日", formatDate(vehicle.purchaseDate)]]
+      ? [["所有かリースか", "リース"], ["契約期間", formatPeriod(lease.start, lease.end)]]
+      : [["所有かリースか", "所有"], ["購入日", formatDate(vehicle.purchaseDate)]]
   );
 
   const insurance = vehicle.insurance || {};
@@ -1302,7 +1302,7 @@ function openMergeDialog(idA, idB) {
   const caption = document.createElement("p");
   caption.className = "merge-caption";
   caption.textContent = diffs.length
-    ? "内容が異なる項目（統合後は「残す車両」の内容になります。必要なら統合後に編集してください）"
+    ? "内容が異なる項目（まとめた後は「残す車両」の内容になります。必要ならまとめた後に編集してください）"
     : "2台の登録内容は、車両ID以外すべて同じです。";
   diffBox.appendChild(caption);
   if (diffs.length) {
@@ -1345,7 +1345,7 @@ document.getElementById("merge-submit").addEventListener("click", () => {
   const errorEl = document.getElementById("merge-error");
   const editorName = normalizeText(document.getElementById("merge-editor-name").value);
   if (!editorName) {
-    errorEl.textContent = "操作者名を入力してください。";
+    errorEl.textContent = "入力した人の名前を入力してください。";
     errorEl.hidden = false;
     return;
   }
@@ -1362,7 +1362,7 @@ document.getElementById("merge-submit").addEventListener("click", () => {
   mergeVehicles(keepId, remove.id, {
     date: todayString(),
     time: nowTimeString(),
-    note: `${remove.dept}の「${remove.id}」を統合（同じナンバーの重複登録のため。「${remove.id}」は欠番）`,
+    note: `${remove.dept}の「${remove.id}」を1台にまとめた（同じナンバーの重複登録のため。「${remove.id}」は使わなくなった番号）`,
     editor,
   });
 
@@ -1407,7 +1407,7 @@ document.getElementById("cancel-submit").addEventListener("click", (event) => {
   const reason = normalizeText(document.getElementById("cancel-reason").value);
   const editorName = normalizeText(document.getElementById("cancel-editor-name").value);
   const editorDept = document.getElementById("cancel-editor-dept").value;
-  const missing = [[!restoring && !reason, "取り消す理由"], [!editorName, "操作者名"]]
+  const missing = [[!restoring && !reason, "取り消す理由"], [!editorName, "入力した人の名前"]]
     .filter(([isMissing]) => isMissing).map(([, label]) => label);
   if (missing.length) {
     errorEl.textContent = `次の項目を入力してください：${missing.join("、")}`;
@@ -1529,7 +1529,7 @@ document.getElementById("import-submit").addEventListener("click", () => {
   const editorName = normalizeText(document.getElementById("import-editor-name").value);
   const editorDept = document.getElementById("import-editor-dept").value;
   if (!editorName) {
-    errorEl.textContent = "操作者名を入力してください。";
+    errorEl.textContent = "入力した人の名前を入力してください。";
     errorEl.hidden = false;
     return;
   }
@@ -1539,7 +1539,7 @@ document.getElementById("import-submit").addEventListener("click", () => {
   const ids = importVehicles(importChecked.vehicles, {
     date: todayString(),
     time: nowTimeString(),
-    note: "一括取込（CSV）",
+    note: "CSVでまとめて取り込み",
     editor: `${editorName}（${editorDept}）`,
   });
   document.getElementById("import-dialog").close();
