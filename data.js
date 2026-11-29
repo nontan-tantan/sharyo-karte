@@ -116,6 +116,85 @@ function saveRepair(vehicleId, repair, historyEntry, repairId = repair && repair
   saveVehicles(vehicles);
 }
 
+// 報告グループ：委託元などに修理の実績を報告する車両のまとまり（例：スクールバス／報告先：教育委員会）
+// 車両は vehicle.reportGroups にグループのIDを持つ（複数可）。startMonth は事業年度の始まりの月（1〜12）
+const REPORT_GROUPS_KEY = "reportGroups";
+
+function getReportGroups() {
+  const raw = localStorage.getItem(REPORT_GROUPS_KEY);
+  return raw ? JSON.parse(raw) : [];
+}
+
+function saveReportGroups(groups) {
+  localStorage.setItem(REPORT_GROUPS_KEY, JSON.stringify(groups));
+}
+
+function newGroupId() {
+  return `G${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+// グループを削除し、車両からも外す
+function deleteReportGroup(groupId) {
+  saveReportGroups(getReportGroups().filter((g) => g.id !== groupId));
+  const vehicles = getVehicles();
+  vehicles.forEach((v) => {
+    v.reportGroups = (v.reportGroups || []).filter((id) => id !== groupId);
+  });
+  saveVehicles(vehicles);
+}
+
+// その日付が入る事業年度（始まりの年で呼ぶ。10月始まりなら 2026/10/1〜2027/9/30 が「2026年度」）
+function fiscalYearOf(dateString, startMonth) {
+  const [y, m] = dateString.split("-").map(Number);
+  return m >= startMonth ? y : y - 1;
+}
+
+// 事業年度の12か月（"YYYY-MM"）と、表示用の期間
+function fiscalYearMonths(year, startMonth) {
+  const months = [];
+  for (let i = 0; i < 12; i++) {
+    const m = ((startMonth - 1 + i) % 12) + 1;
+    const y = year + Math.floor((startMonth - 1 + i) / 12);
+    months.push(`${y}-${String(m).padStart(2, "0")}`);
+  }
+  return months;
+}
+
+function fiscalYearLabel(year, startMonth) {
+  const months = fiscalYearMonths(year, startMonth);
+  const fmt = (ym) => `${ym.slice(0, 4)}年${Number(ym.slice(5))}月`;
+  return `${year}年度（${fmt(months[0])}〜${fmt(months[11])}）`;
+}
+
+// 報告の集計：グループの車両（登録取消は除く）の、事業年度内の修理を月別・車両別・明細にまとめる
+function buildRepairReport(group, year) {
+  const months = fiscalYearMonths(year, group.startMonth);
+  const vehicles = getVehicles().filter((v) => !isCancelled(v) && (v.reportGroups || []).includes(group.id));
+  const details = [];
+  vehicles.forEach((vehicle) => {
+    (vehicle.repairs || []).forEach((repair) => {
+      if (months.includes(repair.date.slice(0, 7))) details.push({ vehicle, repair });
+    });
+  });
+  details.sort((a, b) => a.repair.date.localeCompare(b.repair.date) || a.vehicle.id.localeCompare(b.vehicle.id, "ja", { numeric: true }));
+  const sum = (items) => items.reduce((total, { repair }) => total + (Number(repair.cost) || 0), 0);
+  return {
+    months,
+    vehicles,
+    details,
+    monthly: months.map((month) => {
+      const items = details.filter(({ repair }) => repair.date.startsWith(month));
+      return { month, count: items.length, cost: sum(items) };
+    }),
+    byVehicle: vehicles.map((vehicle) => {
+      const items = details.filter((d) => d.vehicle.id === vehicle.id);
+      return { vehicle, count: items.length, cost: sum(items) };
+    }),
+    totalCount: details.length,
+    totalCost: sum(details),
+  };
+}
+
 // 入力の表記ゆれをそろえる（保存時に使う）
 // 英数字・記号・スペースは半角に、連続するスペースは1つにまとめ、前後のスペースは取る
 const DASH_PATTERN = /[‐‑‒–—―−ー]/g;
@@ -188,6 +267,7 @@ function mergeVehicles(keepId, removeId, historyEntry) {
   keep.formerIds = [...(keep.formerIds || []), remove.id, ...(remove.formerIds || [])];
   // 修理の記録は両方の分を残す（同じ車両の記録なので、まとめても数は変わらない）
   keep.repairs = [...(keep.repairs || []), ...(remove.repairs || [])];
+  keep.reportGroups = Array.from(new Set([...(keep.reportGroups || []), ...(remove.reportGroups || [])]));
   const carriedOver = (remove.history || []).map((entry) => ({
     ...entry,
     note: `［${remove.id}の履歴］${entry.note}`,

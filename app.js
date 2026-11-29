@@ -40,6 +40,7 @@ function vehicleFieldDefinitions(after) {
   const dis = (v) => v.disposal || {};
   return [
     ["これまでの管理番号", (v) => v.legacyNumber],
+    ["報告グループ", (v) => reportGroupNames(v.reportGroups).join("、")],
     ["車種", (v) => v.model],
     ["ナンバー", (v) => v.plate],
     ["使用部署", (v) => v.dept],
@@ -289,6 +290,35 @@ function fillLastEditor(deptId, nameId) {
   document.getElementById(nameId).value = last.name;
 }
 
+function reportGroupNames(ids) {
+  const groups = getReportGroups();
+  return (ids || []).map((id) => (groups.find((g) => g.id === id) || {}).name).filter(Boolean);
+}
+
+// 登録フォームの「報告グループ」のチェック欄（選択中のグループにチェックを付ける）
+function renderGroupChecks(selectedIds) {
+  const box = document.getElementById("field-report-groups");
+  box.innerHTML = "";
+  const groups = getReportGroups();
+  if (!groups.length) {
+    box.textContent = "報告グループはまだありません";
+    box.classList.add("is-empty");
+    return;
+  }
+  box.classList.remove("is-empty");
+  groups.forEach((group) => {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.id = `field-group-${group.id}`;
+    input.value = group.id;
+    input.checked = (selectedIds || []).includes(group.id);
+    label.appendChild(input);
+    label.appendChild(document.createTextNode(` ${group.name}`));
+    box.appendChild(label);
+  });
+}
+
 // 登録フォームが編集中か（新規登録か）を返す
 function isEditingForm() {
   return document.getElementById("field-id").dataset.mode === "edit";
@@ -314,6 +344,8 @@ function enterFormMode(mode) {
     idField.dataset.mode = "new";
   }
 
+  const editingVehicle = mode === "edit" && currentVehicleId ? getVehicles().find((v) => v.id === currentVehicleId) : null;
+  renderGroupChecks(editingVehicle ? editingVehicle.reportGroups : []);
   updateOwnershipFields();
   updateInsuranceFields();
   updateDisposalFields();
@@ -494,6 +526,7 @@ document.getElementById("vehicle-form").addEventListener("submit", async (event)
   const vehicle = {
     id,
     legacyNumber: normalizeText(document.getElementById("field-legacy-number").value),
+    reportGroups: Array.from(document.querySelectorAll("#field-report-groups input:checked")).map((input) => input.value),
     model: normalizeText(document.getElementById("field-model").value),
     plate: formatPlate(document.getElementById("field-plate").value),
     dept: document.getElementById("field-dept").value,
@@ -1221,6 +1254,10 @@ document.querySelectorAll("[data-view]").forEach((el) => {
       renderVehicleList();
     }
 
+    if (target === "report") {
+      renderReportView();
+    }
+
     if (target === "dashboard") {
       renderDashboard();
     }
@@ -1750,12 +1787,325 @@ document.getElementById("import-close").addEventListener("click", () => {
 });
 
 document.getElementById("import-template").addEventListener("click", () => {
-  const blob = new Blob([buildImportTemplate()], { type: "text/csv" });
+  downloadText("車両カルテ_取込ひな形.csv", buildImportTemplate());
+});
+
+// 文字列をファイルとしてダウンロードする（CSVはExcelで文字化けしないよう、先頭にBOMを付けたUTF-8）
+function downloadText(filename, text) {
+  const blob = new Blob([text], { type: "text/csv" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = "車両カルテ_取込ひな形.csv";
+  link.download = filename;
   link.click();
   URL.revokeObjectURL(link.href);
+}
+
+function toCsv(rows) {
+  return "\uFEFF" + rows.map((row) => row.map((cell) => csvEscape(cell ?? "")).join(",")).join("\r\n") + "\r\n";
+}
+
+// 報告画面
+
+function renderGroupList() {
+  const list = document.getElementById("group-list");
+  list.innerHTML = "";
+  const groups = getReportGroups();
+  const vehicles = getVehicles().filter((v) => !isCancelled(v));
+  if (!groups.length) {
+    const li = document.createElement("li");
+    li.className = "item-empty";
+    li.textContent = "報告グループはまだありません。「＋ グループを作る」から作成し、車両の編集画面で、そのグループに入れる車両を選んでください。";
+    list.appendChild(li);
+    return;
+  }
+  groups.forEach((group) => {
+    const li = document.createElement("li");
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "item-row";
+    const main = document.createElement("div");
+    main.className = "item-main group-main";
+    const name = document.createElement("div");
+    name.className = "name";
+    name.textContent = group.name;
+    const sub = document.createElement("div");
+    sub.className = "sub";
+    const count = vehicles.filter((v) => (v.reportGroups || []).includes(group.id)).length;
+    sub.textContent = `報告先：${group.reportTo || "未入力"}　事業年度：${group.startMonth}月始まり　車両：${count}台`;
+    main.appendChild(name);
+    main.appendChild(sub);
+    const edit = document.createElement("span");
+    edit.className = "group-edit";
+    edit.textContent = "修正";
+    row.appendChild(main);
+    row.appendChild(edit);
+    row.addEventListener("click", () => openGroupDialog(group));
+    li.appendChild(row);
+    list.appendChild(li);
+  });
+}
+
+function reportYearOptions(group) {
+  const vehicles = getVehicles().filter((v) => (v.reportGroups || []).includes(group.id));
+  const current = fiscalYearOf(todayString(), group.startMonth);
+  let earliest = current;
+  vehicles.forEach((v) => (v.repairs || []).forEach((r) => {
+    earliest = Math.min(earliest, fiscalYearOf(r.date, group.startMonth));
+  }));
+  const years = [];
+  for (let y = current; y >= Math.min(earliest, current - 1); y--) years.push(y);
+  return years;
+}
+
+function renderReportView() {
+  renderGroupList();
+  const groups = getReportGroups();
+  const groupSelect = document.getElementById("report-group");
+  const yearSelect = document.getElementById("report-year");
+  document.getElementById("report-bar").hidden = groups.length === 0;
+  if (!groups.length) {
+    document.getElementById("report-body").innerHTML = "";
+    return;
+  }
+  const currentGroup = groupSelect.value;
+  groupSelect.innerHTML = "";
+  groups.forEach((g) => {
+    const option = document.createElement("option");
+    option.value = g.id;
+    option.textContent = g.name;
+    groupSelect.appendChild(option);
+  });
+  if (groups.some((g) => g.id === currentGroup)) groupSelect.value = currentGroup;
+  const group = groups.find((g) => g.id === groupSelect.value);
+
+  const currentYear = yearSelect.value;
+  yearSelect.innerHTML = "";
+  reportYearOptions(group).forEach((y) => {
+    const option = document.createElement("option");
+    option.value = y;
+    option.textContent = fiscalYearLabel(y, group.startMonth);
+    yearSelect.appendChild(option);
+  });
+  if (Array.from(yearSelect.options).some((o) => o.value === currentYear)) yearSelect.value = currentYear;
+
+  renderReportBody(group, Number(yearSelect.value));
+}
+
+function reportTable(headers, rows, footer) {
+  const wrap = document.createElement("div");
+  wrap.className = "table-wrap";
+  const table = document.createElement("table");
+  table.className = "report-table";
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  headers.forEach((text, i) => {
+    const th = document.createElement("th");
+    th.textContent = text;
+    if (typeof rows[0]?.[i] === "number" || (footer && typeof footer[i] === "number")) th.className = "is-num";
+    headRow.appendChild(th);
+  });
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  [...rows, ...(footer ? [footer] : [])].forEach((cells, r) => {
+    const tr = document.createElement("tr");
+    if (footer && r === rows.length) tr.className = "is-total";
+    cells.forEach((cell) => {
+      const td = document.createElement("td");
+      if (typeof cell === "number") {
+        td.className = "is-num";
+        td.textContent = cell.toLocaleString("ja-JP");
+      } else {
+        td.textContent = cell ?? "";
+      }
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  return wrap;
+}
+
+function renderReportBody(group, year) {
+  const body = document.getElementById("report-body");
+  body.innerHTML = "";
+  const report = buildRepairReport(group, year);
+  const monthLabel = (ym) => `${ym.slice(0, 4)}年${Number(ym.slice(5))}月`;
+
+  const summary = document.createElement("div");
+  summary.className = "report-summary";
+  [
+    ["対象の車両", `${report.vehicles.length}台`],
+    ["修理回数", `${report.totalCount}回`],
+    ["費用の合計", `${report.totalCost.toLocaleString("ja-JP")}円`],
+  ].forEach(([label, value]) => {
+    const item = document.createElement("div");
+    item.className = "report-summary-item";
+    item.innerHTML = "<span></span><strong></strong>";
+    item.querySelector("span").textContent = label;
+    item.querySelector("strong").textContent = value;
+    summary.appendChild(item);
+  });
+  body.appendChild(summary);
+
+  const note = document.createElement("p");
+  note.className = "view-note report-note";
+  note.textContent = `${group.name}（報告先：${group.reportTo || "未入力"}）　${fiscalYearLabel(year, group.startMonth)}。修理回数は軽微な修理も含め、修理の実施日で数えています。`;
+  body.appendChild(note);
+
+  if (!report.vehicles.length) {
+    const empty = document.createElement("p");
+    empty.className = "item-empty";
+    empty.textContent = "このグループに入っている車両がありません。車両の編集画面の「報告グループ」で選んでください。";
+    body.appendChild(empty);
+    return;
+  }
+
+  const section = (title, content) => {
+    const panel = document.createElement("div");
+    panel.className = "panel report-panel";
+    const head = document.createElement("div");
+    head.className = "panel-head";
+    const h2 = document.createElement("h2");
+    h2.textContent = title;
+    head.appendChild(h2);
+    panel.appendChild(head);
+    panel.appendChild(content);
+    body.appendChild(panel);
+  };
+
+  section("月別", reportTable(
+    ["月", "修理回数", "費用（円）"],
+    report.monthly.map((m) => [monthLabel(m.month), m.count, m.cost]),
+    ["合計", report.totalCount, report.totalCost]
+  ));
+  section("車両別", reportTable(
+    ["車両ID", "これまでの管理番号", "車種", "ナンバー", "修理回数", "費用（円）"],
+    report.byVehicle.map(({ vehicle, count, cost }) => [vehicle.id, vehicle.legacyNumber || "", vehicle.model, vehicle.plate, count, cost]),
+    ["合計", "", "", "", report.totalCount, report.totalCost]
+  ));
+  if (report.details.length) {
+    section("明細", reportTable(
+      ["実施日", "車両ID", "ナンバー", "修理箇所", "修理内容", "費用（円）", "請求書の番号・メモ"],
+      report.details.map(({ vehicle, repair }) => [
+        repair.date.replace(/-/g, "/"), vehicle.id, vehicle.plate, repair.category, repair.description,
+        repair.cost === "" ? "未入力" : Number(repair.cost), repair.invoice,
+      ])
+    ));
+  }
+}
+
+function selectedReport() {
+  const group = getReportGroups().find((g) => g.id === document.getElementById("report-group").value);
+  const year = Number(document.getElementById("report-year").value);
+  return group ? { group, year, report: buildRepairReport(group, year) } : null;
+}
+
+document.getElementById("report-group").addEventListener("change", () => {
+  document.getElementById("report-year").value = "";
+  renderReportView();
+});
+document.getElementById("report-year").addEventListener("change", renderReportView);
+
+document.getElementById("report-csv-summary").addEventListener("click", () => {
+  const selected = selectedReport();
+  if (!selected) return;
+  const { group, year, report } = selected;
+  const rows = [
+    ["報告グループ", group.name],
+    ["報告先", group.reportTo || ""],
+    ["事業年度", fiscalYearLabel(year, group.startMonth)],
+    ["作成日", todayString().replace(/-/g, "/")],
+    [],
+    ["月別"],
+    ["月", "修理回数", "費用（円）"],
+    ...report.monthly.map((m) => [`${m.month.slice(0, 4)}年${Number(m.month.slice(5))}月`, m.count, m.cost]),
+    ["合計", report.totalCount, report.totalCost],
+    [],
+    ["車両別"],
+    ["車両ID", "これまでの管理番号", "車種", "ナンバー", "修理回数", "費用（円）"],
+    ...report.byVehicle.map(({ vehicle, count, cost }) => [vehicle.id, vehicle.legacyNumber || "", vehicle.model, vehicle.plate, count, cost]),
+    ["合計", "", "", "", report.totalCount, report.totalCost],
+  ];
+  downloadText(`${group.name}_${year}年度_集計.csv`, toCsv(rows));
+});
+
+document.getElementById("report-csv-detail").addEventListener("click", () => {
+  const selected = selectedReport();
+  if (!selected) return;
+  const { group, year, report } = selected;
+  const rows = [
+    ["実施日", "車両ID", "これまでの管理番号", "車種", "ナンバー", "修理箇所", "重要度", "修理内容", "費用（円）", "整備工場", "請求書の番号・メモ", "事故による修理"],
+    ...report.details.map(({ vehicle, repair }) => [
+      repair.date.replace(/-/g, "/"), vehicle.id, vehicle.legacyNumber || "", vehicle.model, vehicle.plate,
+      repair.category, repair.severity, repair.description, repair.cost, repair.shop, repair.invoice, repair.accident ? "はい" : "",
+    ]),
+  ];
+  downloadText(`${group.name}_${year}年度_明細.csv`, toCsv(rows));
+});
+
+// 報告グループの作成・修正・削除
+let editingGroup = null;
+
+function openGroupDialog(group = null) {
+  editingGroup = group;
+  const monthSelect = document.getElementById("group-start-month");
+  monthSelect.innerHTML = "";
+  for (let m = 1; m <= 12; m++) {
+    const option = document.createElement("option");
+    option.value = m;
+    option.textContent = `${m}月`;
+    monthSelect.appendChild(option);
+  }
+  document.getElementById("group-title").textContent = group ? "報告グループを修正する" : "報告グループを作る";
+  document.getElementById("group-name").value = group ? group.name : "";
+  document.getElementById("group-report-to").value = group ? group.reportTo : "";
+  monthSelect.value = group ? group.startMonth : 4;
+  document.getElementById("group-delete").hidden = !group;
+  document.getElementById("group-error").hidden = true;
+  document.getElementById("group-dialog").showModal();
+}
+
+document.getElementById("group-add").addEventListener("click", () => openGroupDialog());
+document.getElementById("group-close").addEventListener("click", () => {
+  document.getElementById("group-dialog").close();
+});
+
+document.getElementById("group-submit").addEventListener("click", () => {
+  const name = normalizeText(document.getElementById("group-name").value);
+  const errorEl = document.getElementById("group-error");
+  const groups = getReportGroups();
+  if (!name) {
+    errorEl.textContent = "グループの名前を入力してください。";
+    errorEl.hidden = false;
+    return;
+  }
+  if (groups.some((g) => g.name === name && (!editingGroup || g.id !== editingGroup.id))) {
+    errorEl.textContent = `「${name}」という名前のグループはすでにあります。`;
+    errorEl.hidden = false;
+    return;
+  }
+  const group = {
+    id: editingGroup ? editingGroup.id : newGroupId(),
+    name,
+    reportTo: normalizeText(document.getElementById("group-report-to").value),
+    startMonth: Number(document.getElementById("group-start-month").value),
+  };
+  saveReportGroups(editingGroup ? groups.map((g) => (g.id === group.id ? group : g)) : [...groups, group]);
+  document.getElementById("group-dialog").close();
+  renderReportView();
+  showToast(editingGroup ? "報告グループを修正しました。" : "報告グループを作りました。車両の編集画面で、このグループに入れる車両を選んでください。");
+});
+
+document.getElementById("group-delete").addEventListener("click", () => {
+  if (!editingGroup) return;
+  const ok = window.confirm(`報告グループ「${editingGroup.name}」を削除します。車両からもこのグループが外れます（修理の記録は消えません）。よろしいですか？`);
+  if (!ok) return;
+  deleteReportGroup(editingGroup.id);
+  document.getElementById("group-dialog").close();
+  renderReportView();
+  showToast("報告グループを削除しました。");
 });
 
 function renderImportList(containerId, title, kind, items) {

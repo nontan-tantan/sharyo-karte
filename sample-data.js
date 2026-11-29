@@ -252,11 +252,37 @@ function buildSampleRepairs() {
   };
 }
 
+// サンプルの報告グループ（自治体名などはすべて架空）。同じ名前のグループがあればそれを使う
+const SAMPLE_GROUPS = [
+  { key: "school", name: "しまえなが町 スクールバス", reportTo: "しまえなが町 教育委員会", startMonth: 10 },
+  { key: "route", name: "しまえなが町 路線バス（委託）", reportTo: "しまえなが町 交通政策課", startMonth: 10 },
+  { key: "charter", name: "貸切バス部門", reportTo: "社内：貸切バス部門", startMonth: 4 },
+];
+// どのサンプル車両をどのグループに入れるか（buildSampleVehicles の並び順、0始まり）
+const SAMPLE_GROUP_MEMBERS = { 8: ["school"], 10: ["route"], 14: ["charter"] };
+
+function ensureSampleGroups() {
+  const groups = getReportGroups();
+  const ids = {};
+  SAMPLE_GROUPS.forEach(({ key, name, reportTo, startMonth }) => {
+    let group = groups.find((g) => g.name === name);
+    if (!group) {
+      group = { id: newGroupId(), name, reportTo, startMonth };
+      groups.push(group);
+    }
+    ids[key] = group.id;
+  });
+  saveReportGroups(groups);
+  return ids;
+}
+
 function addSampleVehicles() {
   const addedIds = [];
   const repairs = buildSampleRepairs();
+  const groupIds = ensureSampleGroups();
   buildSampleVehicles().forEach((vehicle, index) => {
     vehicle.repairs = repairs[index] || [];
+    vehicle.reportGroups = (SAMPLE_GROUP_MEMBERS[index] || []).map((key) => groupIds[key]);
     vehicle.formerIds = [];
     vehicle.id = getNextVehicleId();
     recordIssuedVehicleId(vehicle.id);

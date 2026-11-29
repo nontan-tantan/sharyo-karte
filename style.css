@@ -314,6 +314,35 @@ td.col-shaken .item-badge{ margin-left:6px; padding:2px 8px; font-size:11px; }
 /* 車両詳細：変更履歴 */
 .history-count{ font-size:12px; color:var(--ink-faint); margin:0 0 6px; }
 .history-list{ list-style:none; margin:0; padding:0; }
+/* 報告画面 */
+#view-report{ max-width:1100px; }
+.report-groups{ margin-bottom:20px; }
+.item-main.group-main{ display:block; }
+.group-main .sub{ margin-top:3px; }
+.group-edit{ flex-shrink:0; white-space:nowrap; font-size:12px; color:var(--accent); text-decoration:underline; }
+.report-bar .btn-small{ white-space:nowrap; }
+.report-bar[hidden]{ display:none; }
+.report-summary{ display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; margin-bottom:10px; }
+.report-summary-item{ background:var(--surface); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow); padding:14px 18px; }
+.report-summary-item span{ display:block; font-size:12px; color:var(--ink-muted); }
+.report-summary-item strong{ font-size:22px; color:var(--accent-strong); }
+.report-note{ margin:0 0 16px; }
+.report-panel{ margin-bottom:20px; }
+.report-panel .table-wrap{ border-top:none; }
+.report-table{ border:none; border-radius:0; box-shadow:none; }
+.report-table tbody tr{ cursor:default; }
+.report-table tbody tr:hover td{ background:none; }
+.report-table .is-num{ text-align:right; white-space:nowrap; }
+.report-table tr.is-total td{ font-weight:700; background:var(--accent-soft); }
+.group-checks{ display:flex; flex-wrap:wrap; gap:8px 18px; font-size:13px; }
+.group-checks label{ display:flex; align-items:center; gap:4px; cursor:pointer; color:var(--ink); }
+.group-checks.is-empty{ color:var(--ink-faint); }
+.group-dialog h2{ color:var(--accent-strong); }
+.group-dialog .view-actions{ justify-content:flex-end; align-items:center; }
+.group-delete{ margin-right:auto; color:var(--danger); }
+.group-delete[hidden]{ display:none; }
+.group-dialog .form-error{ margin:0 0 16px; }
+
 /* 整備・修理タブ */
 .repair-head{ display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:8px; }
 .repair-summary-main{ margin:0; font-size:14px; font-weight:700; color:var(--accent-strong); }
@@ -389,13 +418,21 @@ td.col-shaken .item-badge{ margin-left:6px; padding:2px 8px; font-size:11px; }
   .filter-bar select{ flex:1 1 calc(50% - 4px); min-width:0; font-size:12px; padding:9px 8px; }
   .filter-bar #sort-order, .filter-bar input[type="text"]{ flex:1 1 100%; min-width:0; }
   /* 車両一覧：スマホ幅では1台を1枚のカードにして、要確認・稼働状態を横スクロールなしで見せる */
-  table, tbody, tr, td{ display:block; }
-  thead{ display:none; }
-  tbody tr{ display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; padding:12px 14px; border-bottom:1px solid var(--border); }
-  tbody tr:last-child{ border-bottom:none; }
-  tbody td, tbody tr:last-child td{ padding:0; border:none; }
-  tbody tr:hover td{ background:none; }
-  tbody tr:hover{ background:var(--surface-2); }
+  .vehicle-table, .vehicle-table tbody, .vehicle-table tr, .vehicle-table td{ display:block; }
+  .vehicle-table thead{ display:none; }
+  .vehicle-table tbody tr{ display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; padding:12px 14px; border-bottom:1px solid var(--border); }
+  .vehicle-table tbody tr:last-child{ border-bottom:none; }
+  .vehicle-table tbody td, .vehicle-table tbody tr:last-child td{ padding:0; border:none; }
+  .vehicle-table tbody tr:hover td{ background:none; }
+  .vehicle-table tbody tr:hover{ background:var(--surface-2); }
+  .report-table{ min-width:560px; }
+  .report-summary{ gap:8px; }
+  .report-summary-item{ padding:10px 12px; }
+  .report-summary-item strong{ font-size:17px; }
+  .report-bar select{ flex:1 1 100%; }
+  .report-bar .btn-small{ flex:1 1 calc(50% - 4px); justify-content:center; padding:8px 6px; font-size:12px; }
+  .main-nav{ width:100%; }
+  .nav-link{ flex:1 1 0; justify-content:center; padding:9px 6px; font-size:13px; white-space:nowrap; gap:5px; }
   .col-id{ order:1; flex:1 1 auto; font-family:"JetBrains Mono", monospace; font-size:12px; color:var(--ink-faint); }
   .col-flag{ order:2; }
   .col-flag:empty{ display:none; }

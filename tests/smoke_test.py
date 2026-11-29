@@ -29,7 +29,7 @@ def leave_form(page):
 
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")
-    page = browser.new_context(viewport={"width": 1280, "height": 900}, timezone_id="Asia/Tokyo").new_page()
+    page = browser.new_context(viewport={"width": 1280, "height": 900}, timezone_id="Asia/Tokyo", accept_downloads=True).new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("dialog", lambda d: d.accept())
@@ -127,6 +127,28 @@ with sync_playwright() as p:
     page.click("#repair-list .repair-item >> nth=0 >> button:has-text('削除')")
     page.wait_for_timeout(200)
     check("削除すると一覧から消える", page.locator("#repair-list .repair-item").count() == 3)
+
+    print("報告")
+    page.click(".main-nav [data-view=report]")
+    check("サンプルの報告グループが3つある", page.locator("#group-list li").count() == 3)
+    page.select_option("#report-group", label="しまえなが町 路線バス（委託）")
+    page.select_option("#report-year", index=1)
+    # サンプルの修理の日付は「今日から何日前」で決まるため、正解の数字は日付で変わる。修理の記録から数え直した値と比べる
+    expected = page.evaluate("""() => {
+        const group = getReportGroups().find((g) => g.name === "しまえなが町 路線バス（委託）");
+        const year = Number(document.getElementById("report-year").value);
+        const months = fiscalYearMonths(year, group.startMonth);
+        const repairs = getVehicles().filter((v) => (v.reportGroups || []).includes(group.id))
+            .flatMap((v) => v.repairs || []).filter((r) => months.includes(r.date.slice(0, 7)));
+        return { count: repairs.length, cost: repairs.reduce((t, r) => t + (Number(r.cost) || 0), 0) };
+    }""")
+    summary_text = page.inner_text(".report-summary")
+    check("前の年度の修理回数と費用が集計される",
+          expected["count"] > 0 and f"{expected['count']}回" in summary_text and f"{expected['cost']:,}円" in summary_text, summary_text)
+    with page.expect_download() as download:
+        page.click("#report-csv-summary")
+    summary_csv = pathlib.Path(download.value.path()).read_bytes().decode("utf-8-sig")
+    check("集計のCSVに月別・車両別の合計が入る", f"合計,{expected['count']},{expected['cost']}" in summary_csv)
 
     print("登録の取り消し")
     page.click(".main-nav [data-view=list]")
