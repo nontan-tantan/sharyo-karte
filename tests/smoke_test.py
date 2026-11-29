@@ -54,8 +54,7 @@ with sync_playwright() as p:
     check("「確認が必要な車両だけ」で6台（修理の多い車2台を含む）", "6件を表示" in page.inner_text("#list-result-count"), page.inner_text("#list-result-count"))
     with page.expect_download() as download:
         page.click("#export-list")
-    exported = pathlib.Path(download.value.path()).read_bytes().decode("utf-8-sig").strip().split("
-")
+    exported = pathlib.Path(download.value.path()).read_bytes().decode("utf-8-sig").strip().splitlines()
     check("「確認が必要な車両だけ」の一覧をCSVで書き出せる", len(exported) == 7 and exported[0].startswith("社内車両ID,これまでの管理番号"), f"{len(exported)}行")
     page.select_option("#filter-attention", "")
     for word, vid in (("2187", "V-001"), ("21 87", "V-001"), ("415", "V-002"), ("0415", "V-002")):
