@@ -185,6 +185,9 @@ tbody tr:hover td{ background:var(--surface-2); }
 .flag-cell{ text-align:center; }
 .col-plate{ white-space:nowrap; }
 td.col-id{ font-family:"JetBrains Mono", monospace; font-size:12px; font-weight:600; color:var(--accent-strong); white-space:nowrap; }
+.legacy-number{ display:block; margin-top:2px; font-family:"Noto Sans JP", sans-serif; font-size:11px; font-weight:400; color:var(--ink-faint); }
+td.col-shaken{ white-space:nowrap; }
+td.col-shaken .item-badge{ margin-left:6px; padding:2px 8px; font-size:11px; }
 
 /* 車両詳細：ヘッダー部 */
 .card-head{ background:var(--surface); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow); padding:24px 28px; margin-bottom:20px; }
@@ -350,7 +353,10 @@ td.col-id{ font-family:"JetBrains Mono", monospace; font-size:12px; font-weight:
   .page-head{ flex-wrap:wrap; gap:12px; }
   .page-icon, .card-head .page-icon{ width:40px; height:40px; }
   .page-icon svg, .card-head .page-icon svg{ width:22px; height:22px; }
-  .filter-bar select, .filter-bar input[type="text"]{ flex:1 1 100%; min-width:0; }
+  /* 絞り込み・並び順は2列にして、縦に長くなりすぎないようにする */
+  .filter-bar{ gap:8px; }
+  .filter-bar select{ flex:1 1 calc(50% - 4px); min-width:0; font-size:12px; padding:9px 8px; }
+  .filter-bar #sort-order, .filter-bar input[type="text"]{ flex:1 1 100%; min-width:0; }
   /* 車両一覧：スマホ幅では1台を1枚のカードにして、要確認・稼働状態を横スクロールなしで見せる */
   table, tbody, tr, td{ display:block; }
   thead{ display:none; }
@@ -366,6 +372,9 @@ td.col-id{ font-family:"JetBrains Mono", monospace; font-size:12px; font-weight:
   .col-model{ order:4; flex:1 1 100%; font-size:14px; font-weight:700; }
   .col-plate{ order:5; flex:1 1 100%; }
   .col-dept, .col-usage{ order:6; font-size:12px; color:var(--ink-muted); }
+  .col-shaken{ order:7; flex:1 1 100%; font-size:12px; color:var(--ink-muted); }
+  .col-shaken::before{ content:"車検満了日 "; }
+  .legacy-number{ display:inline; margin:0 0 0 8px; }
 
   .card-head{ padding:20px; }
   .card-head-top{ flex-direction:column; align-items:flex-start; gap:10px; }

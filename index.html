@@ -149,6 +149,18 @@
           <option>所有</option>
           <option>リース</option>
         </select>
+        <select id="filter-attention">
+          <option value="">対応：すべての車両</option>
+          <option value="issue">確認が必要な車両だけ</option>
+          <option value="expiry">期限が近い・切れている車両だけ</option>
+        </select>
+        <select id="sort-order" aria-label="並べ替え">
+          <option value="id">並び順：車両IDの順</option>
+          <option value="shaken">並び順：車検満了日の近い順</option>
+          <option value="insurance">並び順：保険の終了日の近い順</option>
+          <option value="legacy">並び順：これまでの管理番号の順</option>
+          <option value="dept">並び順：使用部署の順</option>
+        </select>
         <input type="text" id="filter-keyword" placeholder="フリーワード検索（車両ID・これまでの管理番号・車種・ナンバーなど）">
       </div>
 
@@ -158,7 +170,7 @@
         <table>
           <thead>
             <tr>
-              <th>車両ID</th><th>車種</th><th>ナンバー</th><th>使用部署</th><th>用途</th><th>稼働状態</th><th>要確認</th>
+              <th>車両ID</th><th>車種</th><th>ナンバー</th><th>使用部署</th><th>用途</th><th>車検満了日</th><th>稼働状態</th><th>要確認</th>
             </tr>
           </thead>
           <tbody id="vehicle-table-body"></tbody>

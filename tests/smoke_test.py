@@ -44,6 +44,17 @@ with sync_playwright() as p:
     if page.is_visible("#issue-alert"):
         page.click("#issue-alert-close")
 
+    print("一覧の並べ替え・絞り込み")
+    page.click(".main-nav [data-view=list]")
+    page.select_option("#sort-order", "shaken")
+    first = page.inner_text("#vehicle-table-body tr >> nth=0")
+    check("車検満了日の近い順で、期限切れの車が先頭", "超過" in first, first.replace("	", " "))
+    page.select_option("#sort-order", "id")
+    page.select_option("#filter-attention", "issue")
+    check("「確認が必要な車両だけ」で4台", "4件を表示" in page.inner_text("#list-result-count"), page.inner_text("#list-result-count"))
+    page.select_option("#filter-attention", "")
+    page.click(".main-nav [data-view=dashboard]")
+
     print("登録・入力チェック")
     page.click(".main-nav [data-view=list]")
     page.click("#view-list [data-mode=new]")

@@ -853,6 +853,50 @@ function createCell(text, className) {
   return td;
 }
 
+// 一覧の並べ替え。日付や管理番号が空の車両（売却済・廃車の車検も）は後ろに回す
+function sortVehicles(vehicles, order) {
+  const byText = (a, b) => a.localeCompare(b, "ja", { numeric: true });
+  const lastIfEmpty = (get, compare) => (a, b) => {
+    const x = get(a);
+    const y = get(b);
+    if (!x || !y) return (x ? 0 : 1) - (y ? 0 : 1) || byText(a.id, b.id);
+    return compare(x, y) || byText(a.id, b.id);
+  };
+  const active = (v) => !isRetired(v);
+  const sorters = {
+    id: (a, b) => byText(a.id, b.id),
+    shaken: lastIfEmpty((v) => (active(v) ? v.shakenExpiresAt : ""), byText),
+    insurance: lastIfEmpty(
+      (v) => (active(v) && v.insurance && v.insurance.active && v.insurance.period ? v.insurance.period.end : ""),
+      byText
+    ),
+    legacy: lastIfEmpty((v) => v.legacyNumber || "", byText),
+    dept: (a, b) => byText(a.dept || "", b.dept || "") || byText(a.id, b.id),
+  };
+  vehicles.sort(sorters[order] || sorters.id);
+}
+
+// 一覧の車検満了日：期限が近い・切れているときは日数の印を付ける
+function createShakenCell(vehicle) {
+  const td = document.createElement("td");
+  td.className = "col-shaken";
+  if (isRetired(vehicle) || !vehicle.shakenExpiresAt) {
+    td.textContent = isRetired(vehicle) ? "―" : "未入力";
+    return td;
+  }
+  const date = document.createElement("span");
+  date.textContent = vehicle.shakenExpiresAt.replace(/-/g, "/");
+  td.appendChild(date);
+  const days = daysUntil(vehicle.shakenExpiresAt);
+  if (days <= EXPIRY_ALERT_DAYS && !isCancelled(vehicle)) {
+    const badge = document.createElement("span");
+    badge.className = days < 0 ? "item-badge is-overdue" : "item-badge";
+    badge.textContent = expiryBadgeText(days);
+    td.appendChild(badge);
+  }
+  return td;
+}
+
 function renderVehicleList() {
   populateUsageFilter();
 
@@ -860,6 +904,7 @@ function renderVehicleList() {
   const usage = document.getElementById("filter-usage").value;
   const status = document.getElementById("filter-status").value;
   const ownership = document.getElementById("filter-ownership").value;
+  const attention = document.getElementById("filter-attention").value;
   const keyword = normalizeForSearch(document.getElementById("filter-keyword").value);
 
   const allVehicles = getVehicles();
@@ -870,23 +915,34 @@ function renderVehicleList() {
     if (usage && v.usage !== usage) return false;
     if (status && !showCancelled && v.status !== status) return false;
     if (ownership && v.ownership !== ownership) return false;
+    if (attention === "issue" && !getVehicleIssues(v, allVehicles).length) return false;
+    if (attention === "expiry" && !getVehicleExpiries(v).length) return false;
     if (keyword) {
       const haystack = normalizeForSearch(`${v.id} ${(v.formerIds || []).join(" ")} ${v.legacyNumber || ""} ${v.model} ${v.plate}`);
       if (!haystack.includes(keyword)) return false;
     }
     return true;
   });
+  sortVehicles(vehicles, document.getElementById("sort-order").value);
 
   const tbody = document.getElementById("vehicle-table-body");
   tbody.innerHTML = "";
 
   vehicles.forEach((v) => {
     const tr = document.createElement("tr");
-    tr.appendChild(createCell(v.id, "col-id"));
+    const idTd = createCell(v.id, "col-id");
+    if (v.legacyNumber) {
+      const legacy = document.createElement("span");
+      legacy.className = "legacy-number";
+      legacy.textContent = v.legacyNumber;
+      idTd.appendChild(legacy);
+    }
+    tr.appendChild(idTd);
     tr.appendChild(createCell(v.model, "col-model"));
     tr.appendChild(createCell(v.plate, "col-plate"));
     tr.appendChild(createCell(v.dept, "col-dept"));
     tr.appendChild(createCell(v.usage, "col-usage"));
+    tr.appendChild(createShakenCell(v));
 
     const statusText = isCancelled(v) ? "登録取消" : v.status || "";
     const statusTd = document.createElement("td");
@@ -918,7 +974,7 @@ function renderVehicleList() {
     : `全${listed.length}件中　${vehicles.length}件を表示`;
 }
 
-["filter-dept", "filter-usage", "filter-status", "filter-ownership"].forEach((id) => {
+["filter-dept", "filter-usage", "filter-status", "filter-ownership", "filter-attention", "sort-order"].forEach((id) => {
   document.getElementById(id).addEventListener("change", renderVehicleList);
 });
 document.getElementById("filter-keyword").addEventListener("input", renderVehicleList);
