@@ -134,6 +134,13 @@ function normalizePlate(plate) {
   return formatPlate(plate).replace(/\s/g, "");
 }
 
+// ナンバーの一連番号（例：「21-87」「1-23」）を4桁の数字にする（「2187」「0123」）。見つからなければ空文字
+// 現場では「2187の車」のように4桁で呼ぶことが多いため、検索で使う
+function plateNumberDigits(plate) {
+  const match = /(\d{1,2})-(\d{2})$/.exec(formatPlate(plate).replace(/\s/g, ""));
+  return match ? match[1].padStart(2, "0") + match[2] : "";
+}
+
 // 検索用の文字列：全角半角・大文字小文字・スペースの有無・ハイフンの種類を無視する
 function normalizeForSearch(text) {
   return normalizeText(text).replace(/\s/g, "").replace(DASH_PATTERN, "-").toLowerCase();

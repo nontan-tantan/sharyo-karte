@@ -53,6 +53,13 @@ with sync_playwright() as p:
     page.select_option("#filter-attention", "issue")
     check("「確認が必要な車両だけ」で4台", "4件を表示" in page.inner_text("#list-result-count"), page.inner_text("#list-result-count"))
     page.select_option("#filter-attention", "")
+    for word, vid in (("2187", "V-001"), ("21 87", "V-001"), ("415", "V-002"), ("0415", "V-002")):
+        page.fill("#filter-keyword", word)
+        page.dispatch_event("#filter-keyword", "input")
+        rows = page.inner_text("#vehicle-table-body")
+        check(f"ナンバーの数字「{word}」で{vid}が見つかる", vid in rows, page.inner_text("#list-result-count"))
+    page.fill("#filter-keyword", "")
+    page.dispatch_event("#filter-keyword", "input")
     page.click(".main-nav [data-view=dashboard]")
 
     print("登録・入力チェック")

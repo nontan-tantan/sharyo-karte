@@ -1139,7 +1139,13 @@ function renderVehicleList() {
     if (attention === "expiry" && !getVehicleExpiries(v).length) return false;
     if (keyword) {
       const haystack = normalizeForSearch(`${v.id} ${(v.formerIds || []).join(" ")} ${v.legacyNumber || ""} ${v.model} ${v.plate}`);
-      if (!haystack.includes(keyword)) return false;
+      // ナンバーの4桁（「2187」「123」）でも見つかるよう、ハイフンを除いた形と4桁の一連番号でも比べる
+      const digits = plateNumberDigits(v.plate);
+      const plainKeyword = keyword.replace(/-/g, "");
+      const found = haystack.includes(keyword)
+        || haystack.replace(/-/g, "").includes(plainKeyword)
+        || (/^\d+$/.test(plainKeyword) && digits.includes(plainKeyword));
+      if (!found) return false;
     }
     return true;
   });
