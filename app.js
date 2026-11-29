@@ -1151,9 +1151,8 @@ function createShakenCell(vehicle) {
   return td;
 }
 
-function renderVehicleList() {
-  populateUsageFilter();
-
+// 車両一覧の今の絞り込み・並び順で、表示する車両を返す（一覧の表示とCSVの書き出しで共通）
+function filterListVehicles() {
   const dept = document.getElementById("filter-dept").value;
   const usage = document.getElementById("filter-usage").value;
   const status = document.getElementById("filter-status").value;
@@ -1184,6 +1183,12 @@ function renderVehicleList() {
     return true;
   });
   sortVehicles(vehicles, document.getElementById("sort-order").value);
+  return { allVehicles, listed, vehicles, showCancelled };
+}
+
+function renderVehicleList() {
+  populateUsageFilter();
+  const { allVehicles, listed, vehicles, showCancelled } = filterListVehicles();
 
   const tbody = document.getElementById("vehicle-table-body");
   tbody.innerHTML = "";
@@ -1806,6 +1811,70 @@ function downloadText(filename, text) {
 function toCsv(rows) {
   return "\uFEFF" + rows.map((row) => row.map((cell) => csvEscape(cell ?? "")).join(",")).join("\r\n") + "\r\n";
 }
+
+// 車両一覧のCSV書き出し：取り込みのひな形と同じ見出しの列を先に並べ、別のブラウザへの引っ越しにも使えるようにする
+function vehicleExportRows(vehicles, allVehicles) {
+  const yesNo = (value) => (value ? "あり" : "なし");
+  const extraHeaders = [
+    "保険料の年額（円）", "売却日・廃車日", "売却先・引取業者", "売却金額（円）", "修理回数", "修理費用の合計（円）",
+    "報告グループ", "確認が必要な内容", "登録取消",
+  ];
+  const header = ["社内車両ID", ...IMPORT_COLUMNS.map((c) => c.label), ...extraHeaders];
+  const rows = vehicles.map((v) => {
+    const ins = v.insurance || {};
+    const period = ins.period || {};
+    const lease = v.lease || {};
+    const disposal = v.disposal || {};
+    const repairs = v.repairs || [];
+    const slash = (date) => (date ? date.replace(/-/g, "/") : "");
+    const values = {
+      legacyNumber: v.legacyNumber || "",
+      model: v.model,
+      plate: v.plate,
+      dept: v.dept,
+      usage: v.usage,
+      status: v.status,
+      shakenExpiresAt: slash(v.shakenExpiresAt),
+      ownership: v.ownership,
+      purchaseDate: slash(v.purchaseDate),
+      leaseStart: slash(lease.start),
+      leaseEnd: slash(lease.end),
+      insurance: yesNo(ins.active),
+      insuranceCompany: ins.active ? ins.company : "",
+      insuranceStart: ins.active ? slash(period.start) : "",
+      insuranceEnd: ins.active ? slash(period.end) : "",
+      premiumCycle: ins.active ? ins.premiumCycle || "年払い" : "",
+      premium: ins.active ? ins.premium : "",
+    };
+    const annual = ins.active && ins.premium !== "" && ins.premium != null
+      ? Number(ins.premium) * (ins.premiumCycle === "月払い" ? 12 : 1)
+      : "";
+    return [
+      v.id,
+      ...IMPORT_COLUMNS.map((c) => values[c.key]),
+      annual,
+      slash(disposal.date),
+      disposal.partner || "",
+      disposal.amount || "",
+      repairs.length,
+      repairs.reduce((sum, r) => sum + (Number(r.cost) || 0), 0),
+      reportGroupNames(v.reportGroups).join("、"),
+      getVehicleIssues(v, allVehicles).map((issue) => issue.title).join("／"),
+      isCancelled(v) ? "取消" : "",
+    ];
+  });
+  return [header, ...rows];
+}
+
+document.getElementById("export-list").addEventListener("click", () => {
+  const { allVehicles, vehicles } = filterListVehicles();
+  if (!vehicles.length) {
+    showToast("書き出す車両がありません。絞り込みの条件を確認してください。");
+    return;
+  }
+  downloadText(`車両カルテ_車両一覧_${todayString()}.csv`, toCsv(vehicleExportRows(vehicles, allVehicles)));
+  showToast(`${vehicles.length}台分をCSVで書き出しました。`);
+});
 
 // 報告画面
 
