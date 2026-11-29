@@ -602,6 +602,7 @@ document.getElementById("vehicle-form").addEventListener("submit", async (event)
   formInitialState = null;
 
   openVehicleDetail(vehicle.id);
+  showToast(isEditing ? `${vehicle.id} の変更を保存しました。` : `${vehicle.id} として登録しました。`);
   if (mergeTargetId) openMergeDialog(vehicle.id, mergeTargetId);
 });
 
@@ -710,6 +711,18 @@ function renderVehicleDetail() {
   const warning = document.getElementById("detail-warning");
   const warningText = document.getElementById("detail-warning-text");
   warningText.innerHTML = "";
+
+  // 期限切れ・期限間近（ダッシュボードから開いたときに、何の期限かすぐ分かるように）
+  const expiries = getVehicleExpiries(vehicle);
+  expiries.forEach(({ label, days, renewText }) => {
+    const strong = document.createElement("strong");
+    strong.textContent = days < 0 ? `期限切れ：${label}を${-days}日過ぎています` : `期限間近：${label}まで${days === 0 ? "今日まで" : `あと${days}日`}です`;
+    const p = document.createElement("div");
+    p.textContent = `${renewText}（「編集する」から入力できます）`;
+    warningText.appendChild(strong);
+    warningText.appendChild(p);
+  });
+
   issues.forEach((issue) => {
     const strong = document.createElement("strong");
     strong.textContent = `要確認：${issue.title}`;
@@ -726,7 +739,7 @@ function renderVehicleDetail() {
     warningText.appendChild(strong);
     warningText.appendChild(p);
   });
-  warning.hidden = issues.length === 0;
+  warning.hidden = issues.length === 0 && expiries.length === 0;
 
   const formerIds = vehicle.formerIds || [];
   fillFieldGrid(document.getElementById("detail-basic"), [
@@ -953,6 +966,19 @@ function expiryBadgeText(days) {
   return `あと${days}日`;
 }
 
+// 1台の車両の、期限切れ・30日以内の期限を返す（売却済・廃車・登録取消は対象外）
+function getVehicleExpiries(vehicle) {
+  if (isRetired(vehicle) || isCancelled(vehicle)) return [];
+  const insurance = vehicle.insurance || {};
+  return [
+    ["車検満了日", vehicle.shakenExpiresAt, "車検を受けたら、新しい満了日に更新してください。"],
+    ["保険の契約終了日", insurance.active && insurance.period ? insurance.period.end : "", "保険を更新したら、新しい契約期間を入力してください。"],
+  ]
+    .filter(([, date]) => date)
+    .map(([label, date, renewText]) => ({ label, days: daysUntil(date), renewText }))
+    .filter(({ days }) => days <= EXPIRY_ALERT_DAYS);
+}
+
 // 期限日が30日以内か過ぎている車両を、期限の近い順に返す（売却済・廃車・登録取消は除く）
 function getExpiringVehicles(vehicles, getDate) {
   return vehicles
@@ -1125,6 +1151,8 @@ function renderDrafts(vehicles) {
 function renderDashboard() {
   const vehicles = getVehicles();
   renderDrafts(vehicles);
+  document.getElementById("getting-started").hidden = vehicles.some((v) => !isCancelled(v));
+  document.getElementById("start-sample").hidden = typeof addSampleVehicles !== "function";
   const owned = vehicles.filter((v) => !isRetired(v) && !isCancelled(v));
 
   const insuranceItems = getExpiringVehicles(vehicles, (v) =>
@@ -1528,6 +1556,16 @@ document.getElementById("add-sample").addEventListener("click", () => {
   const ids = addSampleVehicles();
   renderDashboard();
   window.alert(`サンプル車両を${ids.length}台追加しました（${ids[0]}〜${ids[ids.length - 1]}）。`);
+});
+
+// はじめにの案内：取り込みは車両一覧の取り込み画面を開く／お試しはサンプルデータの追加と同じ
+document.getElementById("start-import").addEventListener("click", () => {
+  renderVehicleList();
+  showView("list");
+  document.getElementById("open-import").click();
+});
+document.getElementById("start-sample").addEventListener("click", () => {
+  document.getElementById("add-sample").click();
 });
 
 renderDashboard();

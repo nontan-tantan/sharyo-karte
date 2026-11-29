@@ -48,6 +48,26 @@
         <img class="dash-landscape" src="assets/header-banner.png?v=2" alt="" width="1488" height="174">
       </div>
 
+      <!-- はじめに（車両が1台も登録されていないときだけ表示） -->
+      <div class="getting-started" id="getting-started" hidden>
+        <h2>はじめに：まず車両を登録しましょう</h2>
+        <p>車両カルテは、1台ごとの情報（車検・保険・変更の記録）をまとめて管理し、期限切れや登録内容の食い違いに気づけるようにするアプリです。次のどれかから始めてください。</p>
+        <div class="getting-started-actions">
+          <button type="button" class="start-card" data-view="form" data-mode="new">
+            <strong>1台ずつ登録する</strong>
+            <span>車種・ナンバー・車検満了日などを入力します</span>
+          </button>
+          <button type="button" class="start-card" id="start-import">
+            <strong>今の台帳からまとめて取り込む</strong>
+            <span>Excelの台帳をCSVにして、まとめて登録します</span>
+          </button>
+          <button type="button" class="start-card" id="start-sample">
+            <strong>お試し用のデータで触ってみる</strong>
+            <span>架空の会社の車両17台を入れて、操作を試せます</span>
+          </button>
+        </div>
+      </div>
+
       <!-- 入力途中の下書き（あるときだけ表示） -->
       <div class="draft-notice" id="draft-notice" hidden>
         <div class="draft-notice-head">入力途中の下書きがあります</div>
@@ -201,6 +221,7 @@
       <div class="view-actions">
         <button type="button" class="btn btn-primary" data-view="form" data-mode="edit" id="detail-edit">編集する</button>
         <button type="button" class="btn btn-secondary" data-view="list">一覧に戻る</button>
+        <button type="button" class="btn btn-secondary" data-view="dashboard">ダッシュボードに戻る</button>
         <button type="button" class="btn-link detail-cancel-link" id="detail-cancel">この登録を取り消す</button>
       </div>
     </section>

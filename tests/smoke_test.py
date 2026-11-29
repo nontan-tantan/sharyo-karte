@@ -1,0 +1,129 @@
+"""車両カルテの主な操作をブラウザで通しで確認するスクリプト。
+
+使い方（Python と Playwright、Google Chrome が必要）:
+    python tests/smoke_test.py
+
+すべて通れば最後に「OK」と表示する。どこかで期待と違えば、その内容を表示して終了する。
+"""
+import pathlib
+import sys
+import tempfile
+
+from playwright.sync_api import sync_playwright
+
+APP = (pathlib.Path(__file__).resolve().parent.parent / "index.html").as_uri()
+failures = []
+
+
+def check(label, ok, detail=""):
+    print(("  ok   " if ok else "  NG   ") + label + (f"（{detail}）" if detail and not ok else ""))
+    if not ok:
+        failures.append(label)
+
+
+def leave_form(page):
+    page.click("#form-cancel")
+    if page.is_visible("#choice-dialog[open]"):
+        page.click("#choice-actions button:has-text('破棄して移動')")
+
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(channel="chrome")
+    page = browser.new_context(viewport={"width": 1280, "height": 900}, timezone_id="Asia/Tokyo").new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("dialog", lambda d: d.accept())
+    page.goto(APP)
+
+    print("はじめに・サンプルデータ")
+    check("0台のとき「はじめに」が出る", page.is_visible("#getting-started"))
+    page.click("#start-sample")
+    check("サンプル追加で「はじめに」が消える", not page.is_visible("#getting-started"))
+    check("保有台数が14台", page.inner_text("#sum-owned") == "14", page.inner_text("#sum-owned"))
+    page.reload()
+    if page.is_visible("#issue-alert"):
+        page.click("#issue-alert-close")
+
+    print("登録・入力チェック")
+    page.click(".main-nav [data-view=list]")
+    page.click("#view-list [data-mode=new]")
+    check("新規登録のIDは自動採番（入力不可）", page.get_attribute("#field-id", "readonly") is not None)
+    page.fill("#field-editor-name", "試験 花子")
+    page.click("#vehicle-form button[type=submit]")
+    check("必須項目が空なら保存しない", page.is_visible("#view-form"))
+    check("足りない欄が赤くなる", "field-model" in page.eval_on_selector_all(".is-invalid", "els => els.map(e => e.id)"))
+    page.fill("#field-model", "テスト車")
+    page.fill("#field-plate", "札幌５００　あ　１－２３")
+    page.fill("#field-shaken", "2028-06-01")
+    page.fill("#field-insurance-start", "2027-01-01")
+    page.fill("#field-insurance-end", "2026-01-01")
+    page.click("#vehicle-form button[type=submit]")
+    check("保険の終了日が開始日より前なら保存しない", page.is_visible("#view-form"))
+    page.fill("#field-insurance-end", "2028-01-01")
+    page.click("#vehicle-form button[type=submit]")
+    page.wait_for_timeout(300)
+    new_id = page.inner_text("#detail-id")
+    check("保存すると車両カルテが開く", page.is_visible("#view-detail"))
+    check("「登録しました」と表示される", "登録しました" in page.inner_text("#toast"))
+    check("ナンバーの全角・スペースがそろう", "札幌500 あ 1-23" in page.inner_text("#detail-meta"), page.inner_text("#detail-meta"))
+
+    print("期限の警告")
+    page.click("#view-detail [data-view=dashboard]")
+    page.click("#shaken-list .item-row >> nth=0")
+    check("期限切れの車両カルテに警告が出る", "期限切れ" in page.inner_text("#detail-warning-text"))
+    page.click("#detail-edit")
+    check("編集画面で期限切れの欄に色が付く", page.is_visible("#form-notices"))
+    page.fill("#field-shaken", "2029-01-01")
+    page.click("#vehicle-form button[type=submit]")
+    page.wait_for_timeout(300)
+    check("更新すると警告が消える", not page.is_visible("#detail-warning"))
+
+    print("登録の取り消し")
+    page.click(".main-nav [data-view=list]")
+    page.click(f"#vehicle-table-body tr:has-text('{new_id}')")
+    page.click("#detail-cancel")
+    page.fill("#cancel-reason", "試験のため")
+    page.click("#cancel-submit")
+    page.wait_for_timeout(200)
+    check("取り消すと「登録取消」になる", page.inner_text("#detail-status") == "登録取消")
+    page.click(".main-nav [data-view=list]")
+    check("取り消した車両は一覧に出ない", new_id not in page.inner_text("#vehicle-table-body"))
+
+    print("重複の統合")
+    page.click("#vehicle-table-body tr:has-text('V-015')")
+    page.click("#detail-warning-text button:has-text('統合する')")
+    page.click("#merge-submit")
+    page.wait_for_timeout(300)
+    check("統合すると欠番のIDが旧車両IDに残る", "欠番" in page.inner_text("#panel-basic"))
+
+    print("CSVの一括取込")
+    csv = (
+        "これまでの管理番号,車種,ナンバー,使用部署,稼働状態,車検満了日,所有／リース,リース開始日,リース終了日,保険契約\r\n"
+        "号車 1,日野 ポンチョ,札幌200 か 1-01,運行管理部,稼働中,2028/1/1,リース,2025/1/1,2030/1/1,なし\r\n"
+        "号車 2,,札幌200 か 1-02,運行管理部,稼働中,2028/1/1,所有,,,なし\r\n"
+    ).encode("cp932")
+    with tempfile.NamedTemporaryFile(suffix=".csv", delete=False) as f:
+        f.write(csv)
+    page.click(".main-nav [data-view=list]")
+    page.click("#open-import")
+    page.set_input_files("#import-file", f.name)
+    page.wait_for_timeout(300)
+    check("取り込める行とエラーの行を分ける", "取り込める車両：1台" in page.inner_text("#import-summary"), page.inner_text("#import-summary"))
+    page.click("#import-submit")
+    page.wait_for_timeout(300)
+    imported = page.evaluate("getVehicles().find(v => v.legacyNumber === '号車 1')")
+    check("取り込んだ車両がリースとして入る", bool(imported) and imported["ownership"] == "リース")
+
+    print("スマホ幅")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.click(".main-nav [data-view=list]")
+    check("一覧が横にはみ出さない", not page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+
+    check("画面でエラーが起きていない", not errors, "; ".join(errors))
+    browser.close()
+
+print()
+if failures:
+    print(f"NG：{len(failures)}件 → " + "、".join(failures))
+    sys.exit(1)
+print("OK：すべての確認が通りました")

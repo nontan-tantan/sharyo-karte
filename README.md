@@ -59,6 +59,7 @@
 | `app.js` | 画面の表示・操作 |
 | `data.js` | データの保存・取得、車両IDの採番、整合性チェック、重複の統合、下書き |
 | `csv-import.js` | CSVでの一括取込（ひな形の作成、CSVの読み込み、行ごとのチェック） |
+| `tests/smoke_test.py` | 主な操作をブラウザで通しで確認するスクリプト（`python tests/smoke_test.py`。Python・Playwright・Chromeが必要） |
 | `style.css` | 見た目 |
 | `sample-data.js` | 動作確認用のサンプルデータ（本番運用時は外す） |
 | `assets/` | ロゴ・ヘッダーイラスト・ファビコン（ブランドデザインシートから切り出したもの） |
