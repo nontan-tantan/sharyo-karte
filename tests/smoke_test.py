@@ -57,6 +57,20 @@ with sync_playwright() as p:
     exported = pathlib.Path(download.value.path()).read_bytes().decode("utf-8-sig").strip().splitlines()
     check("「確認が必要な車両だけ」の一覧をCSVで書き出せる", len(exported) == 7 and exported[0].startswith("社内車両ID,これまでの管理番号"), f"{len(exported)}行")
     page.select_option("#filter-attention", "")
+    insurer = "シマエナガ損害保険株式会社"
+    page.select_option("#filter-insurer", insurer)
+    expected = page.evaluate("""(name) => {
+      const vs = getVehicles().filter((v) => !isCancelled(v) && v.insurance && v.insurance.active && v.insurance.company === name);
+      return { count: vs.length, total: vs.reduce((s, v) => s + (annualPremium(v) || 0), 0) };
+    }""", insurer)
+    summary = page.inner_text("#list-premium-summary")
+    check("保険会社で絞り込むと、その会社の車だけになる", f"{expected['count']}件を表示" in page.inner_text("#list-result-count"), page.inner_text("#list-result-count"))
+    check("保険会社で絞り込むと、年間保険料の合計が出る", page.is_visible("#list-premium-summary") and f"{expected['total']:,}円" in summary and f"{expected['count']}台" in summary, summary)
+    with page.expect_download() as download:
+        page.click("#export-list")
+    check("書き出したファイル名に保険会社が入る", insurer in download.value.suggested_filename, download.value.suggested_filename)
+    page.select_option("#filter-insurer", "")
+    check("保険会社が「すべて」なら合計は出ない", not page.is_visible("#list-premium-summary"))
     for word, vid in (("2187", "V-001"), ("21 87", "V-001"), ("415", "V-002"), ("0415", "V-002")):
         page.fill("#filter-keyword", word)
         page.dispatch_event("#filter-keyword", "input")

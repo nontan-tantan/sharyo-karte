@@ -1079,6 +1079,31 @@ document.querySelectorAll(".tab-button").forEach((button) => {
   button.addEventListener("click", () => showDetailTab(button.dataset.tab));
 });
 
+// 保険会社の絞り込み：登録画面の選択肢と、登録済みの車の保険会社を合わせて並べる
+const NO_INSURER = "__none__";
+function populateInsurerFilter() {
+  const select = document.getElementById("filter-insurer");
+  const current = select.value;
+  const fromForm = Array.from(document.querySelectorAll("#field-insurance-company option")).map((o) => o.value);
+  const fromData = getVehicles().map((v) => v.insurance && v.insurance.active ? v.insurance.company : "").filter(Boolean);
+  const companies = Array.from(new Set([...fromForm, ...fromData]));
+  select.innerHTML = "";
+  [["", "保険会社：すべて"], ...companies.map((c) => [c, c]), [NO_INSURER, "保険契約なし"]].forEach(([value, label]) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    select.appendChild(option);
+  });
+  select.value = [...companies, NO_INSURER].includes(current) ? current : "";
+}
+
+// 年間の保険料（月払いは12倍して年額に換算）。保険がない・未入力なら null
+function annualPremium(v) {
+  const ins = v.insurance || {};
+  if (!ins.active || ins.premium === "" || ins.premium == null) return null;
+  return Number(ins.premium) * (ins.premiumCycle === "月払い" ? 12 : 1);
+}
+
 function populateUsageFilter() {
   const select = document.getElementById("filter-usage");
   const current = select.value;
@@ -1155,6 +1180,7 @@ function createShakenCell(vehicle) {
 function filterListVehicles() {
   const dept = document.getElementById("filter-dept").value;
   const usage = document.getElementById("filter-usage").value;
+  const insurer = document.getElementById("filter-insurer").value;
   const status = document.getElementById("filter-status").value;
   const ownership = document.getElementById("filter-ownership").value;
   const attention = document.getElementById("filter-attention").value;
@@ -1166,6 +1192,8 @@ function filterListVehicles() {
   const vehicles = listed.filter((v) => {
     if (dept && v.dept !== dept) return false;
     if (usage && v.usage !== usage) return false;
+    if (insurer === NO_INSURER && v.insurance && v.insurance.active) return false;
+    if (insurer && insurer !== NO_INSURER && !(v.insurance && v.insurance.active && v.insurance.company === insurer)) return false;
     if (status && !showCancelled && v.status !== status) return false;
     if (ownership && v.ownership !== ownership) return false;
     if (attention === "issue" && !getVehicleIssues(v, allVehicles).length) return false;
@@ -1188,6 +1216,7 @@ function filterListVehicles() {
 
 function renderVehicleList() {
   populateUsageFilter();
+  populateInsurerFilter();
   const { allVehicles, listed, vehicles, showCancelled } = filterListVehicles();
 
   const tbody = document.getElementById("vehicle-table-body");
@@ -1237,9 +1266,40 @@ function renderVehicleList() {
   document.getElementById("list-result-count").textContent = showCancelled
     ? `登録を取り消した車両　${vehicles.length}件を表示`
     : `全${listed.length}件中　${vehicles.length}件を表示`;
+  renderPremiumSummary(vehicles);
 }
 
-["filter-dept", "filter-usage", "filter-status", "filter-ownership", "filter-attention", "sort-order"].forEach((id) => {
+// 保険会社で絞り込んだとき：表示中の車の年間保険料の合計（請求書との突き合わせ用）
+function renderPremiumSummary(vehicles) {
+  const box = document.getElementById("list-premium-summary");
+  const insurer = document.getElementById("filter-insurer").value;
+  if (!insurer || insurer === NO_INSURER || !vehicles.length) {
+    box.hidden = true;
+    return;
+  }
+  const amounts = vehicles.map(annualPremium);
+  const total = amounts.reduce((sum, a) => sum + (a || 0), 0);
+  const missing = amounts.filter((a) => a === null).length;
+  const retired = vehicles.filter((v) => isRetired(v)).length;
+  box.innerHTML = "";
+  box.hidden = false;
+  const main = document.createElement("span");
+  const bold = (text) => { const b = document.createElement("b"); b.textContent = text; return b; };
+  main.append(`${insurer}：`, bold(`${vehicles.length}台`), "、年間の保険料の合計（月払いは年額に換算）", bold(formatYen(total)));
+  box.appendChild(main);
+  const notes = [];
+  if (missing) notes.push([`保険料が未入力の車が${missing}台あります（合計に入っていません）`, false]);
+  if (retired) notes.push([`このうち${retired}台は売却済・廃車です。保険が解約されているか確認してください`, true]);
+  notes.forEach(([text, warn]) => {
+    box.appendChild(document.createElement("br"));
+    const span = document.createElement("span");
+    if (warn) span.className = "is-warn";
+    span.textContent = text;
+    box.appendChild(span);
+  });
+}
+
+["filter-dept", "filter-usage", "filter-insurer", "filter-status", "filter-ownership", "filter-attention", "sort-order"].forEach((id) => {
   document.getElementById(id).addEventListener("change", renderVehicleList);
 });
 document.getElementById("filter-keyword").addEventListener("input", renderVehicleList);
@@ -1850,9 +1910,8 @@ function vehicleExportRows(vehicles, allVehicles) {
       disposalAmount: disposal.amount || "",
       disposalNote: disposal.note || "",
     };
-    const annual = ins.active && ins.premium !== "" && ins.premium != null
-      ? Number(ins.premium) * (ins.premiumCycle === "月払い" ? 12 : 1)
-      : "";
+    const annualValue = annualPremium(v);
+    const annual = annualValue === null ? "" : annualValue;
     return [
       v.id,
       ...IMPORT_COLUMNS.map((c) => values[c.key]),
@@ -1873,7 +1932,11 @@ document.getElementById("export-list").addEventListener("click", () => {
     showToast("書き出す車両がありません。絞り込みの条件を確認してください。");
     return;
   }
-  downloadText(`車両カルテ_車両一覧_${todayString()}.csv`, toCsv(vehicleExportRows(vehicles, allVehicles)));
+  // ファイル名に絞り込みの条件（部署・保険会社）を入れて、何回か書き出してもどれがどれか分かるようにする
+  const dept = document.getElementById("filter-dept").value;
+  const insurer = document.getElementById("filter-insurer").value;
+  const conditions = [dept, insurer === NO_INSURER ? "保険契約なし" : insurer].filter(Boolean).map((c) => c.replace(/[\/:*?"<>|\s]/g, ""));
+  downloadText(`車両カルテ_車両一覧_${[...conditions, todayString()].join("_")}.csv`, toCsv(vehicleExportRows(vehicles, allVehicles)));
   showToast(`${vehicles.length}台分をCSVで書き出しました。`);
 });
 

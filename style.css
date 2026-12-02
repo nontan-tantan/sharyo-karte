@@ -167,6 +167,10 @@ main{ padding:40px 32px 64px; }
 }
 .filter-bar input[type="text"]{ flex:1; min-width:200px; }
 .result-count{ font-size:12px; color:var(--ink-faint); margin:0 0 10px; }
+.premium-summary{ font-size:13px; line-height:1.7; color:var(--ink); background:var(--accent-soft); border:1px solid var(--border); border-radius:10px; padding:10px 14px; margin:0 0 12px; }
+.premium-summary[hidden]{ display:none; }
+.premium-summary b{ color:var(--accent-strong); }
+.premium-summary .is-warn{ color:var(--warning); font-weight:700; }
 
 /* 車両一覧：テーブル */
 .table-wrap{ overflow-x:auto; }
