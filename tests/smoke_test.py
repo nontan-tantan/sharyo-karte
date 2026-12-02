@@ -117,6 +117,17 @@ with sync_playwright() as p:
     page.click("#vehicle-form button[type=submit]")
     page.wait_for_timeout(300)
     check("更新すると警告が消える", not page.is_visible("#detail-warning"))
+    page.click("#detail-edit")
+    page.click("[data-shift-target=field-shaken][data-shift-years='2']")
+    check("車検の「＋2年」で、今の満了日の2年後になる", page.input_value("#field-shaken") == "2031-01-01", page.input_value("#field-shaken"))
+    page.click("[data-shift-target=field-shaken][data-shift-years='1']")
+    check("続けて「＋1年」を押すと、さらに1年進む", page.input_value("#field-shaken") == "2032-01-01", page.input_value("#field-shaken"))
+    if page.is_visible("#field-insurance-end"):
+        old_end = page.input_value("#field-insurance-end")
+        page.click("#insurance-renew")
+        check("保険の「1年更新」で、開始が今の終了日・終了がその1年後になる", page.input_value("#field-insurance-start") == old_end and page.input_value("#field-insurance-end") == page.evaluate(f"addYears('{old_end}', 1)"), page.input_value("#field-insurance-end"))
+    check("うるう日の1年後は2月28日", page.evaluate("addYears('2028-02-29', 1)") == "2029-02-28")
+    leave_form(page)
 
     print("修理の多い車の警告")
     page.click(".main-nav [data-view=list]")

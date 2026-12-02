@@ -126,6 +126,10 @@ main{ padding:40px 32px 64px; }
 .field-row{ display:grid; grid-template-columns:160px 1fr; align-items:center; gap:16px; margin-bottom:14px; }
 .field-row:last-child{ margin-bottom:0; }
 .field-row label{ font-size:13px; color:var(--ink-muted); }
+/* 日付の入力を楽にするボタン（車検の＋2年など） */
+.date-shortcuts{ display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.date-shortcut{ font:inherit; font-size:12px; padding:6px 10px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--accent-strong); cursor:pointer; }
+.date-shortcut:hover{ border-color:var(--accent); background:var(--accent-soft); }
 .field-row input[type="text"], .field-row input[type="date"], .field-row input[type="number"], .field-row select{
   font:inherit; font-size:13px; padding:10px 12px; border:1px solid var(--border-strong);
   border-radius:7px; background:var(--surface); color:var(--ink); width:100%;

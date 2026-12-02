@@ -401,7 +401,14 @@
           </div>
           <div class="field-row">
             <label for="field-shaken">車検満了日<span class="req" id="shaken-req">必須</span></label>
-            <input type="date" id="field-shaken" name="shakenExpiresAt">
+            <div>
+              <input type="date" id="field-shaken" name="shakenExpiresAt">
+              <div class="date-shortcuts">
+                <button type="button" class="date-shortcut" data-shift-target="field-shaken" data-shift-years="2">＋2年（自家用の乗用車など）</button>
+                <button type="button" class="date-shortcut" data-shift-target="field-shaken" data-shift-years="1">＋1年（トラック・バス・事業用など）</button>
+              </div>
+              <p class="field-hint">車検を受けたら、今の満了日から進めるボタンで入力できます（空欄なら今日から）。</p>
+            </div>
           </div>
           <div class="field-row">
             <label>報告グループ</label>
@@ -455,7 +462,12 @@
             </div>
             <div class="field-row">
               <label for="field-insurance-end">契約期間（終了）<span class="req">必須</span></label>
-              <input type="date" id="field-insurance-end" name="insuranceEnd">
+              <div>
+                <input type="date" id="field-insurance-end" name="insuranceEnd">
+                <div class="date-shortcuts">
+                  <button type="button" class="date-shortcut" id="insurance-renew">1年更新（開始を今の終了日に、終了をその1年後に）</button>
+                </div>
+              </div>
             </div>
             <div class="field-row">
               <label for="field-premium-cycle">保険料の支払方法</label>

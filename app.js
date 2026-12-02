@@ -539,6 +539,37 @@ document.querySelectorAll('input[name="ownership"]').forEach((radio) => {
 document.getElementById("field-has-insurance").addEventListener("change", updateInsuranceFields);
 document.getElementById("field-status").addEventListener("change", updateDisposalFields);
 
+// 日付を年単位で進める（2月29日は、うるう年でなければ2月28日にする）
+function addYears(dateString, years) {
+  const [y, m, d] = dateString.split("-").map(Number);
+  const lastDay = new Date(y + years, m, 0).getDate();
+  return `${y + years}-${String(m).padStart(2, "0")}-${String(Math.min(d, lastDay)).padStart(2, "0")}`;
+}
+
+// 値を入れたことを、下書き・確認の表示にも伝える
+function setDateValue(input, value) {
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+// 車検：今の満了日（空欄なら今日）から＋1年・＋2年
+document.querySelectorAll("[data-shift-target]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const input = document.getElementById(button.dataset.shiftTarget);
+    setDateValue(input, addYears(input.value || todayString(), Number(button.dataset.shiftYears)));
+  });
+});
+
+// 保険の1年更新：開始を今の終了日に、終了をその1年後に（終了日が空欄なら今日から1年）
+document.getElementById("insurance-renew").addEventListener("click", () => {
+  const start = document.getElementById("field-insurance-start");
+  const end = document.getElementById("field-insurance-end");
+  const from = end.value || todayString();
+  setDateValue(start, from);
+  setDateValue(end, addYears(from, 1));
+});
+
 document.getElementById("form-cancel").addEventListener("click", async () => {
   if (!(await confirmLeaveForm())) return;
   closeForm();
