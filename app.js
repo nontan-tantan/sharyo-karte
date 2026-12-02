@@ -2221,10 +2221,60 @@ function selectOptions(id) {
   return Array.from(document.getElementById(id).options).map((option) => option.value);
 }
 
+// 取り込みの種類ごとの説明・ひな形・ボタンの文言
+const IMPORT_MODE_TEXT = {
+  add: {
+    title: "ひな形をダウンロードして、今の台帳から車両を貼り付けます",
+    text: "1行目（列の見出し）は変えずに、2行目以降に1台ずつ入力してください。「【記入例】」の行は取り込まれません。",
+    template: "ひな形（CSV）をダウンロード",
+    submit: "取り込む",
+  },
+  update: {
+    title: "今の車両一覧を書き出して、変えたい欄だけ直します",
+    text: "社内車両IDで車を見分けます（IDの列がなければナンバー）。直した欄だけが変わり、空欄にした欄は今のまま残ります。保険会社からの一覧を貼るときは、「社内車両ID」か「ナンバー」と、変えたい列の見出しだけあれば大丈夫です。",
+    template: "今の車両一覧を書き出す（CSV）",
+    submit: "更新する",
+  },
+  tax: {
+    title: "車が並んだひな形をダウンロードして、税額と納付日を入れます",
+    text: "列：社内車両ID・ナンバー・年度・種類（自動車税／軽自動車税）・税額・納付日・メモ。税額と納付日が空欄の行は何もしません。同じ年度の記録がもうある車は取り込みません。",
+    template: "自動車税のひな形（今の車入り）をダウンロード",
+    submit: "記録を追加する",
+  },
+  mileage: {
+    title: "車が並んだひな形をダウンロードして、日付と走行距離を入れます",
+    text: "列：社内車両ID・ナンバー・日付・走行距離（km）・メモ。空欄の行は何もしません。同じ日付・同じ距離の記録がもうある車は取り込みません。",
+    template: "走行距離のひな形（今の車入り）をダウンロード",
+    submit: "記録を追加する",
+  },
+};
+
+function importMode() {
+  return document.querySelector('input[name="import-mode"]:checked').value;
+}
+
+function updateImportModeText() {
+  const t = IMPORT_MODE_TEXT[importMode()];
+  document.getElementById("import-step1-title").textContent = t.title;
+  document.getElementById("import-step1-text").textContent = t.text;
+  document.getElementById("import-template").textContent = t.template;
+  document.getElementById("import-submit").textContent = t.submit;
+}
+
+document.querySelectorAll('input[name="import-mode"]').forEach((radio) => {
+  radio.addEventListener("change", () => {
+    resetImportDialog();
+    updateImportModeText();
+  });
+});
+
 // keepFile：ファイルを選び直したときは、選んだファイル名の表示を残す
 function resetImportDialog(keepFile = false) {
   importChecked = null;
-  if (!keepFile) document.getElementById("import-file").value = "";
+  if (!keepFile) {
+    document.getElementById("import-file").value = "";
+    document.getElementById("import-paste").value = "";
+  }
   document.getElementById("import-result").hidden = true;
   document.getElementById("import-error").hidden = true;
   document.getElementById("import-submit").disabled = true;
@@ -2232,6 +2282,7 @@ function resetImportDialog(keepFile = false) {
 
 document.getElementById("open-import").addEventListener("click", () => {
   resetImportDialog();
+  updateImportModeText();
   const deptSelect = document.getElementById("import-editor-dept");
   deptSelect.innerHTML = document.getElementById("field-editor-dept").innerHTML;
   document.getElementById("import-editor-name").value = "";
@@ -2244,7 +2295,26 @@ document.getElementById("import-close").addEventListener("click", () => {
 });
 
 document.getElementById("import-template").addEventListener("click", () => {
-  downloadText("車両カルテ_取込ひな形.csv", buildImportTemplate());
+  const mode = importMode();
+  const all = getVehicles();
+  const current = all.filter((v) => !isCancelled(v));
+  const day = todayString();
+  if (mode === "add") {
+    downloadText("車両カルテ_取込ひな形.csv", buildImportTemplate());
+  } else if (mode === "update") {
+    downloadText(`車両カルテ_更新用_車両一覧_${day}.csv`, toCsv(vehicleExportRows(current, all)));
+  } else if (mode === "tax") {
+    // 所有している車（リース車はリース会社が払うことが多いので外す）。種類は前回の記録に合わせる
+    const fy = taxFiscalYear(day);
+    const rows = current.filter((v) => !isRetired(v) && v.ownership !== "リース").map((v) => {
+      const last = [...(v.taxPayments || [])].sort((a, b) => Number(b.fiscalYear) - Number(a.fiscalYear))[0];
+      return [v.id, v.plate, v.model, String(fy), last ? last.kind : TAX_KINDS[0], "", "", ""];
+    });
+    downloadText(`車両カルテ_自動車税_${fy}年度.csv`, toCsv([["社内車両ID", "ナンバー", "車種（確認用）", "年度", "種類", "税額", "納付日", "メモ"], ...rows]));
+  } else {
+    const rows = current.filter((v) => !isRetired(v)).map((v) => [v.id, v.plate, v.model, "", "", ""]);
+    downloadText(`車両カルテ_走行距離_${day}.csv`, toCsv([["社内車両ID", "ナンバー", "車種（確認用）", "日付", "走行距離（km）", "メモ"], ...rows]));
+  }
 });
 
 // 文字列をファイルとしてダウンロードする（CSVはExcelで文字化けしないよう、先頭にBOMを付けたUTF-8）
@@ -2652,37 +2722,77 @@ function renderImportList(containerId, title, kind, items) {
   box.appendChild(list);
 }
 
-document.getElementById("import-file").addEventListener("change", async (event) => {
-  const file = event.target.files[0];
-  resetImportDialog(true);
-  if (!file) return;
+// 読み込んだ内容をチェックして、取り込む前の確認を表示する
+function checkImportText(text) {
+  const mode = importMode();
   const errorEl = document.getElementById("import-error");
-  const result = checkImportRows(decodeCsv(await file.arrayBuffer()), {
-    depts: selectOptions("field-dept"),
-    companies: selectOptions("field-insurance-company"),
-  });
+  const options = { depts: getMasterList("depts"), companies: getMasterList("insurers") };
+  const result = mode === "add" ? checkImportRows(text, options)
+    : mode === "update" ? checkUpdateRows(text, options)
+    : checkRecordRows(mode, text);
   if (result.fatal) {
     errorEl.textContent = result.fatal;
     errorEl.hidden = false;
     return;
   }
-
-  importChecked = result;
-  const { vehicles, errors, warnings } = result;
-  document.getElementById("import-summary").textContent =
-    `取り込める車両：${vehicles.length}台` + (errors.length ? `　／　エラーのある行：${errors.length}行（取り込まれません。CSVを直して選び直してください）` : "");
-  renderImportList("import-errors", "エラーのある行", "danger",
-    errors.map(({ line, label, problems }) => `${line}行目（${label}）：${problems.join("／")}`));
-  renderImportList("import-warnings", "確認してほしい行（取り込みはされます）", "caution",
-    warnings.map(({ line, text }) => `${line}行目：${text}`));
-  renderImportList("import-preview", "取り込まれる車両", "ok",
-    vehicles.map(({ line, vehicle }) => `${line}行目：${vehicle.model}　${vehicle.plate}　${vehicle.dept}` + (vehicle.legacyNumber ? `　（これまでの管理番号：${vehicle.legacyNumber}）` : "")));
+  importChecked = { mode, ...result };
+  const errorLines = result.errors.map(({ line, label, problems }) => `${line}行目（${label}）：${problems.join("／")}`);
+  const warningLines = result.warnings.map(({ line, text }) => `${line}行目：${text}`);
+  const errorNote = result.errors.length ? `　／　エラーのある行：${result.errors.length}行（取り込みません。直して読み込み直してください）` : "";
+  let count;
+  let summary;
+  let previewTitle;
+  let previewLines;
+  let extra = [];
+  if (mode === "add") {
+    count = result.vehicles.length;
+    summary = `取り込める車両：${count}台`;
+    previewTitle = "取り込まれる車両";
+    previewLines = result.vehicles.map(({ line, vehicle }) => `${line}行目：${vehicle.model}　${vehicle.plate}　${vehicle.dept}` + (vehicle.legacyNumber ? `　（これまでの管理番号：${vehicle.legacyNumber}）` : ""));
+  } else if (mode === "update") {
+    count = result.items.length;
+    summary = `更新する車両：${count}台　／　変更なし：${result.unchanged.length}台`;
+    previewTitle = "変わる内容（ここに出ていない欄は変わりません）";
+    previewLines = result.items.map(({ line, before, changes }) => `${line}行目：${before.id} ${before.model}（${before.plate}）\n${changes.map((c) => `・${c}`).join("\n")}`);
+  } else {
+    count = result.items.length;
+    summary = `追加する記録：${count}件` + (result.skipped.length ? `　／　取り込まない行：${result.skipped.length}行` : "");
+    previewTitle = "追加する記録（今までの記録はそのまま残ります）";
+    previewLines = result.items.map(({ line, vehicle, text }) => `${line}行目：${vehicle.id} ${vehicle.model}（${vehicle.plate}）　${text}`);
+    extra = result.skipped.map(({ line, text }) => `${line}行目：${text}`);
+  }
+  document.getElementById("import-summary").textContent = summary + errorNote;
+  renderImportList("import-errors", "エラーのある行", "danger", errorLines);
+  renderImportList("import-warnings", mode === "add" ? "確認してほしい行（取り込みはされます）" : "確認してほしいこと", "caution", [...warningLines, ...extra]);
+  renderImportList("import-preview", previewTitle, "ok", previewLines);
   document.getElementById("import-result").hidden = false;
-  document.getElementById("import-submit").disabled = vehicles.length === 0;
+  document.getElementById("import-submit").disabled = count === 0;
+}
+
+document.getElementById("import-file").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  resetImportDialog(true);
+  document.getElementById("import-paste").value = "";
+  if (!file) return;
+  checkImportText(decodeCsv(await file.arrayBuffer()));
+});
+
+document.getElementById("import-paste-read").addEventListener("click", () => {
+  const text = document.getElementById("import-paste").value;
+  resetImportDialog(true);
+  document.getElementById("import-file").value = "";
+  if (!text.trim()) {
+    const errorEl = document.getElementById("import-error");
+    errorEl.textContent = "貼り付ける欄が空です。Excelで範囲を選んでコピーし、貼り付けてください。";
+    errorEl.hidden = false;
+    return;
+  }
+  checkImportText(text);
 });
 
 document.getElementById("import-submit").addEventListener("click", () => {
-  if (!importChecked || !importChecked.vehicles.length) return;
+  if (!importChecked) return;
+  const { mode } = importChecked;
   const errorEl = document.getElementById("import-error");
   const editorName = normalizeText(document.getElementById("import-editor-name").value);
   const editorDept = document.getElementById("import-editor-dept").value;
@@ -2693,17 +2803,26 @@ document.getElementById("import-submit").addEventListener("click", () => {
   }
   if (!confirmEditorName(editorName)) return;
   setLastEditor(editorDept, editorName);
-
-  const ids = importVehicles(importChecked.vehicles, {
-    date: todayString(),
-    time: nowTimeString(),
-    note: "CSVでまとめて取り込み",
-    editor: `${editorName}（${editorDept}）`,
-  });
+  const entry = { date: todayString(), time: nowTimeString(), editor: `${editorName}（${editorDept}）` };
+  const skipped = importChecked.errors.length;
+  const skippedNote = skipped ? `エラーのあった${skipped}行は取り込んでいません。` : "";
+  let message;
+  if (mode === "add") {
+    if (!importChecked.vehicles.length) return;
+    const ids = importVehicles(importChecked.vehicles, { ...entry, note: "CSVでまとめて取り込み" });
+    message = `${ids.length}台を取り込みました。`;
+  } else if (mode === "update") {
+    if (!importChecked.items.length) return;
+    applyVehicleUpdates(importChecked.items, { ...entry, note: "CSVでまとめて更新" });
+    message = `${importChecked.items.length}台の情報を更新しました（変更履歴に残っています）。`;
+  } else {
+    if (!importChecked.items.length) return;
+    const n = applyRecordImports(mode, importChecked.items, entry);
+    message = `${n}台に${importChecked.items.length}件の${mode === "tax" ? "自動車税の納付" : "走行距離"}を追加しました。`;
+  }
   document.getElementById("import-dialog").close();
   renderVehicleList();
-  const skipped = importChecked.errors.length;
-  showToast(`${ids.length}台を取り込みました。` + (skipped ? `エラーのあった${skipped}行は取り込んでいません。` : ""));
+  showToast(message + skippedNote);
 });
 
 // 警告の基準の設定

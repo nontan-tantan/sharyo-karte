@@ -49,8 +49,14 @@ function decodeCsv(buffer) {
   }
 }
 
+// Excelからコピーして貼り付けた内容はタブ区切り、CSVファイルはカンマ区切り。1行目で見分ける
+function parseTable(text) {
+  const firstLine = text.split(/\r?\n/)[0] || "";
+  return parseCsv(text, firstLine.includes("\t") ? "\t" : ",");
+}
+
 // CSVを行と列の配列にする（"" で囲まれた中のカンマ・改行にも対応）
-function parseCsv(text) {
+function parseCsv(text, delimiter = ",") {
   const rows = [];
   let row = [];
   let cell = "";
@@ -68,7 +74,7 @@ function parseCsv(text) {
       }
     } else if (ch === '"') {
       quoted = true;
-    } else if (ch === ",") {
+    } else if (ch === delimiter) {
       row.push(cell);
       cell = "";
     } else if (ch === "\n" || ch === "\r") {
@@ -119,10 +125,13 @@ function normalizeImportDate(value) {
 function checkImportRows(text, options) {
   const depts = options.depts.map(normalizeText);
   const companies = options.companies.map(normalizeText);
-  const rows = parseCsv(text).filter((row) => row.some((cell) => normalizeText(cell)));
+  const rows = parseTable(text).filter((row) => row.some((cell) => normalizeText(cell)));
   if (!rows.length) return { fatal: "CSVにデータがありません。" };
 
   const header = rows[0].map((cell) => normalizeText(cell));
+  if (header.includes("社内車両ID") && rows.slice(1).some((row) => normalizeText(row[header.indexOf("社内車両ID")] || ""))) {
+    return { fatal: "社内車両IDが入っています。今の車の情報を直すときは、上で「今の車の情報を更新」を選んでください（このままだと、同じ車がもう1台登録されてしまいます）。" };
+  }
   const indexOf = {};
   // 見出しも値と同じく表記ゆれをそろえて比べる（「所有／リース」の全角スラッシュなど）
   IMPORT_COLUMNS.forEach((c) => {
@@ -255,4 +264,294 @@ function importVehicles(items, historyEntry) {
     ids.push(v.id);
   });
   return ids;
+}
+
+
+// ここから：今の車の更新・自動車税・走行距離のまとめて入力
+// どれも車のデータを消すことはしない。空欄は「変えない」として扱い、記録は追加だけ
+
+// 社内車両ID（なければナンバー）で、取り込む行の車を探す
+function findImportTarget(idText, plateText, vehicles) {
+  const active = vehicles.filter((v) => !isCancelled(v));
+  const id = normalizeText(idText).toUpperCase();
+  if (id) {
+    const found = active.find((v) => v.id === id || (v.formerIds || []).includes(id));
+    return found ? { vehicle: found } : { problem: `社内車両ID「${id}」の車が見つかりません` };
+  }
+  const plateKey = normalizePlate(formatPlate(plateText));
+  if (!plateKey) return { problem: "社内車両IDかナンバーを入力してください" };
+  const matches = active.filter((v) => normalizePlate(v.plate) === plateKey);
+  const current = matches.filter((v) => !isRetired(v));
+  const pick = current.length ? current : matches;
+  if (!pick.length) return { problem: `ナンバー「${plateText}」の車が見つかりません` };
+  if (pick.length > 1) return { problem: `ナンバー「${plateText}」の車が${pick.length}台あります（${pick.map((v) => v.id).join("、")}）。社内車両IDで指定してください` };
+  return { vehicle: pick[0] };
+}
+
+function readTable(text) {
+  const rows = parseTable(text).filter((row) => row.some((cell) => normalizeText(cell)));
+  if (!rows.length) return { fatal: "データがありません。" };
+  const header = rows[0].map((cell) => normalizeText(cell));
+  const col = (...labels) => labels.map((l) => header.indexOf(normalizeText(l))).find((i) => i !== -1) ?? -1;
+  const body = rows.slice(1).map((row, i) => ({
+    line: i + 2,
+    get: (index) => (index === -1 ? "" : normalizeText(row[index] || "")),
+    isExample: normalizeText(row.join("")).includes(IMPORT_EXAMPLE_MARK),
+  }));
+  return { header, col, body };
+}
+
+function vehicleLabel(v) {
+  return `${v.id} ${v.model || "車種未入力"}（${v.plate}）`;
+}
+
+// 今の車の情報を更新：入力した欄だけを変え、空欄は今の値のまま
+function checkUpdateRows(text, options) {
+  const table = readTable(text);
+  if (table.fatal) return table;
+  const idCol = table.col("社内車両ID");
+  const plateCol = table.col("ナンバー");
+  if (idCol === -1 && plateCol === -1) return { fatal: "「社内車両ID」か「ナンバー」の列が必要です。車両一覧から書き出したCSVの見出しを、そのまま使ってください。" };
+  const indexOf = {};
+  IMPORT_COLUMNS.forEach((c) => (indexOf[c.key] = table.col(c.label)));
+  if (!IMPORT_COLUMNS.some((c) => indexOf[c.key] !== -1 && c.key !== "plate")) {
+    return { fatal: "更新する列が見つかりません。車両一覧から書き出したCSVの見出しを、そのまま使ってください。" };
+  }
+
+  const all = getVehicles();
+  const items = [];
+  const errors = [];
+  const warnings = [];
+  const unchanged = [];
+  const seen = new Map();
+
+  table.body.forEach(({ line, get, isExample }) => {
+    if (isExample) return;
+    const target = findImportTarget(get(idCol), get(plateCol), all);
+    if (target.problem) {
+      errors.push({ line, label: get(idCol) || get(plateCol) || "（IDなし）", problems: [target.problem] });
+      return;
+    }
+    const before = target.vehicle;
+    if (seen.has(before.id)) {
+      errors.push({ line, label: vehicleLabel(before), problems: [`${seen.get(before.id)}行目と同じ車です（1台につき1行にしてください）`] });
+      return;
+    }
+    seen.set(before.id, line);
+
+    const v = structuredClone(before);
+    v.lease = v.lease || { start: "", end: "" };
+    v.insurance = v.insurance || { active: false, company: "", period: { start: "", end: "" }, premiumCycle: "", premium: "" };
+    v.insurance.period = v.insurance.period || { start: "", end: "" };
+    v.disposal = v.disposal || { date: "", partner: "", amount: "", note: "" };
+    const problems = [];
+    const value = (key) => get(indexOf[key]);
+    const has = (key) => value(key) !== "";
+    const date = (key, label) => {
+      const d = normalizeImportDate(value(key));
+      if (d === null) problems.push(`${label}「${value(key)}」を日付として読めません（例：2027/3/31、令和9年3月31日）`);
+      return d || "";
+    };
+    const digits = (key, label) => {
+      const n = value(key).replace(/[,円]/g, "");
+      if (!/^\d+$/.test(n)) problems.push(`${label}「${value(key)}」は数字で入力してください`);
+      return n;
+    };
+    const oneOf = (key, label, list) => {
+      if (!list.includes(value(key))) problems.push(`${label}「${value(key)}」は使えません（${list.join("／")}）`);
+      return value(key);
+    };
+
+    if (has("legacyNumber")) v.legacyNumber = value("legacyNumber");
+    if (has("model")) v.model = value("model");
+    // ナンバーで車を探したときは、ナンバーは変えない（IDで探したときだけ変える）
+    if (has("plate") && get(idCol)) v.plate = formatPlate(value("plate"));
+    if (has("dept")) {
+      if (options.depts.includes(value("dept"))) v.dept = value("dept");
+      else problems.push(`使用部署「${value("dept")}」は登録されていません（設定画面で追加できます）`);
+    }
+    if (has("usage")) v.usage = value("usage");
+    if (has("status")) v.status = oneOf("status", "稼働状態", ["稼働中", "休止中", "売却済", "廃車"]);
+    if (has("shakenExpiresAt")) v.shakenExpiresAt = date("shakenExpiresAt", "車検満了日");
+    if (has("ownership")) v.ownership = oneOf("ownership", "所有／リース", ["所有", "リース"]);
+    if (has("purchaseDate")) v.purchaseDate = date("purchaseDate", "購入日");
+    if (has("leaseStart")) v.lease.start = date("leaseStart", "リース開始日");
+    if (has("leaseEnd")) v.lease.end = date("leaseEnd", "リース終了日");
+
+    const insuranceDetails = ["insuranceCompany", "insuranceStart", "insuranceEnd", "premiumCycle", "premium"].filter(has);
+    if (has("insurance")) v.insurance.active = oneOf("insurance", "保険契約", ["あり", "なし"]) === "あり";
+    if (insuranceDetails.length) {
+      if (value("insurance") === "なし") problems.push("保険契約が「なし」なのに、保険の内容が入っています");
+      else if (!v.insurance.active) {
+        v.insurance.active = true;
+        warnings.push({ line, text: `${vehicleLabel(before)}：保険の内容が入っているため、保険契約を「あり」にします` });
+      }
+      if (has("insuranceCompany")) {
+        if (options.companies.includes(value("insuranceCompany"))) v.insurance.company = value("insuranceCompany");
+        else problems.push(`保険会社「${value("insuranceCompany")}」は登録されていません（設定画面で追加できます）`);
+      }
+      if (has("insuranceStart")) v.insurance.period.start = date("insuranceStart", "保険の契約開始日");
+      if (has("insuranceEnd")) v.insurance.period.end = date("insuranceEnd", "保険の契約終了日");
+      if (has("premiumCycle")) v.insurance.premiumCycle = oneOf("premiumCycle", "保険料の支払方法", ["年払い", "月払い"]);
+      if (has("premium")) v.insurance.premium = digits("premium", "保険料");
+    }
+    if (!v.insurance.active) v.insurance = { active: false, company: "", period: { start: "", end: "" }, premiumCycle: "", premium: "" };
+    else if (!v.insurance.premiumCycle) v.insurance.premiumCycle = "年払い";
+
+    const disposalDetails = ["disposalDate", "disposalPartner", "disposalAmount", "disposalNote"].filter(has);
+    if (disposalDetails.length && !isRetired(v)) problems.push("売却・廃車の内容が入っていますが、稼働状態が売却済・廃車ではありません");
+    if (has("disposalDate")) v.disposal.date = date("disposalDate", "売却日・廃車日");
+    if (has("disposalPartner")) v.disposal.partner = value("disposalPartner");
+    if (has("disposalAmount")) v.disposal.amount = digits("disposalAmount", "売却金額");
+    if (has("disposalNote")) v.disposal.note = value("disposalNote");
+    if ((has("leaseStart") || has("leaseEnd")) && v.ownership !== "リース") problems.push("リースの日付が入っていますが、所有／リースが「リース」ではありません");
+
+    if (v.insurance.active && !v.insurance.period.end && !problems.some((p) => p.startsWith("保険の契約終了日"))) problems.push("保険契約が「あり」ですが、保険の契約終了日がありません");
+    [[v.lease, "リース終了日がリース開始日より前です"], [v.insurance.period, "保険の契約終了日が契約開始日より前です"]].forEach(([period, message]) => {
+      if (period.start && period.end && period.end < period.start) problems.push(message);
+    });
+
+    if (problems.length) {
+      errors.push({ line, label: vehicleLabel(before), problems });
+      return;
+    }
+    const changes = describeChanges(before, v);
+    if (!changes.length) {
+      unchanged.push({ line, vehicle: before });
+      return;
+    }
+    // 更新すると新しく「確認が必要」になる内容（例：廃車にしたが保険が残っている）
+    const beforeIssues = getVehicleIssues(before, all).map((i) => i.title);
+    getVehicleIssues(v, all).filter((i) => !beforeIssues.includes(i.title)).forEach((i) => {
+      warnings.push({ line, text: `${vehicleLabel(before)}：更新すると「${i.title}」になります` });
+    });
+    items.push({ line, before, vehicle: v, changes });
+  });
+
+  return { items, errors, warnings, unchanged };
+}
+
+function applyVehicleUpdates(items, historyEntry) {
+  const vehicles = getVehicles();
+  items.forEach(({ vehicle, changes }) => {
+    const index = vehicles.findIndex((v) => v.id === vehicle.id);
+    if (index === -1) return;
+    vehicle.history = [{ ...historyEntry, note: `${historyEntry.note}\n${changes.join("\n")}` }, ...(vehicles[index].history || [])];
+    vehicles[index] = vehicle;
+  });
+  saveVehicles(vehicles);
+}
+
+// 年度：「2026」「2026年度」「令和8年度」「R8」を受け付ける
+function normalizeFiscalYear(text) {
+  const t = normalizeText(text).toUpperCase().replace(/年度?$/, "");
+  if (/^\d{4}$/.test(t)) return t;
+  const era = /^(令和|平成|R|H)\s?(元|\d{1,2})$/.exec(t);
+  if (era) return String(ERA_BASE_YEARS[era[1]] + (era[2] === "元" ? 1 : Number(era[2])));
+  return null;
+}
+
+function normalizeTaxKind(text) {
+  const t = normalizeText(text);
+  if (!t || t.startsWith("自動車税")) return TAX_KINDS[0];
+  if (t.startsWith("軽")) return TAX_KINDS[1];
+  return null;
+}
+
+// 自動車税・走行距離の記録をまとめて追加：同じ記録がもうあれば取り込まない（二重に記録しない）
+function checkRecordRows(kind, text) {
+  const table = readTable(text);
+  if (table.fatal) return table;
+  const idCol = table.col("社内車両ID");
+  const plateCol = table.col("ナンバー");
+  const spec = kind === "tax"
+    ? { cols: { year: table.col("年度"), kind: table.col("種類"), amount: table.col("税額", "税額（円）"), paid: table.col("納付日"), note: table.col("メモ") }, required: ["year", "amount", "paid"], labels: "年度・税額・納付日" }
+    : { cols: { date: table.col("日付"), km: table.col("走行距離（km）", "走行距離"), note: table.col("メモ") }, required: ["date", "km"], labels: "日付・走行距離（km）" };
+  const missing = spec.required.filter((k) => spec.cols[k] === -1);
+  if ((idCol === -1 && plateCol === -1) || missing.length) {
+    return { fatal: `列の見出しが足りません。「社内車両ID」か「ナンバー」と、${spec.labels}の列が必要です。ひな形の1行目をそのまま使ってください。` };
+  }
+
+  const all = getVehicles();
+  const items = [];
+  const errors = [];
+  const warnings = [];
+  const skipped = [];
+  const added = new Map(); // 同じCSVの中での重複を見つける
+
+  table.body.forEach(({ line, get, isExample }) => {
+    if (isExample) return;
+    const c = spec.cols;
+    // 記録の欄がすべて空の行（ひな形で車だけ並んでいる行）は、何もしない
+    if (spec.required.every((k) => !get(c[k]))) return;
+    const target = findImportTarget(get(idCol), get(plateCol), all);
+    if (target.problem) {
+      errors.push({ line, label: get(idCol) || get(plateCol) || "（IDなし）", problems: [target.problem] });
+      return;
+    }
+    const v = target.vehicle;
+    const problems = [];
+    const blank = spec.required.filter((k) => !get(c[k]));
+    if (blank.length) problems.push(`${spec.labels}をすべて入力してください`);
+    let record;
+    let key;
+    let text;
+    if (kind === "tax") {
+      const fiscalYear = normalizeFiscalYear(get(c.year));
+      const taxKind = normalizeTaxKind(get(c.kind));
+      const amount = get(c.amount).replace(/[,円]/g, "");
+      const paidDate = normalizeImportDate(get(c.paid));
+      if (get(c.year) && fiscalYear === null) problems.push(`年度「${get(c.year)}」を読めません（例：2026、令和8年度）`);
+      if (taxKind === null) problems.push(`種類「${get(c.kind)}」は使えません（自動車税／軽自動車税）`);
+      if (get(c.amount) && !/^\d+$/.test(amount)) problems.push(`税額「${get(c.amount)}」は数字で入力してください`);
+      if (get(c.paid) && paidDate === null) problems.push(`納付日「${get(c.paid)}」を日付として読めません`);
+      if (problems.length) return errors.push({ line, label: vehicleLabel(v), problems });
+      record = { id: newRecordId("T"), fiscalYear, kind: taxKind, amount, paidDate, note: get(c.note) };
+      key = `${v.id}|${fiscalYear}|${taxKind}`;
+      text = `${fiscalYear}年度 ${taxKind} ${Number(amount).toLocaleString("ja-JP")}円（納付日 ${paidDate.replace(/-/g, "/")}）`;
+      const existing = (v.taxPayments || []).find((p) => p.fiscalYear === fiscalYear && p.kind === taxKind);
+      if (existing) return skipped.push({ line, text: `${vehicleLabel(v)}：${fiscalYear}年度の${taxKind}はすでに記録があるため、取り込みません` });
+      const disposalDate = v.disposal && v.disposal.date;
+      if (isRetired(v) && disposalDate && Number(fiscalYear) > taxFiscalYear(disposalDate)) {
+        warnings.push({ line, text: `${vehicleLabel(v)}：${v.status}したあとの年度の自動車税です。払う必要がなかったおそれがあります` });
+      }
+    } else {
+      const date = normalizeImportDate(get(c.date));
+      const km = get(c.km).replace(/[,\s]|km$/gi, "");
+      if (get(c.date) && date === null) problems.push(`日付「${get(c.date)}」を日付として読めません`);
+      if (get(c.km) && !/^\d+$/.test(km)) problems.push(`走行距離「${get(c.km)}」は数字で入力してください`);
+      if (problems.length) return errors.push({ line, label: vehicleLabel(v), problems });
+      record = { id: newRecordId("M"), date, km, note: get(c.note) };
+      key = `${v.id}|${date}|${km}`;
+      text = `${date.replace(/-/g, "/")} ${Number(km).toLocaleString("ja-JP")} km`;
+      if (mileageReadings(v).some((r) => r.date === date && r.km === Number(km))) {
+        return skipped.push({ line, text: `${vehicleLabel(v)}：${text}はすでに記録があるため、取り込みません` });
+      }
+      const odd = mileageReadings(v).find((r) => (r.date <= date && r.km > Number(km)) || (r.date > date && r.km < Number(km)));
+      if (odd) warnings.push({ line, text: `${vehicleLabel(v)}：${odd.date.replace(/-/g, "/")}の記録（${odd.km.toLocaleString("ja-JP")} km）と食い違っています` });
+    }
+    if (added.has(key)) return skipped.push({ line, text: `${vehicleLabel(v)}：${added.get(key)}行目と同じ内容のため、取り込みません` });
+    added.set(key, line);
+    items.push({ line, vehicle: v, record, text });
+  });
+  return { items, errors, warnings, skipped };
+}
+
+function applyRecordImports(kind, items, historyEntry) {
+  const listKey = kind === "tax" ? "taxPayments" : "mileageLogs";
+  const name = kind === "tax" ? "自動車税の納付" : "走行距離";
+  const vehicles = getVehicles();
+  const byVehicle = new Map();
+  items.forEach((item) => {
+    if (!byVehicle.has(item.vehicle.id)) byVehicle.set(item.vehicle.id, []);
+    byVehicle.get(item.vehicle.id).push(item);
+  });
+  byVehicle.forEach((list, id) => {
+    const v = vehicles.find((x) => x.id === id);
+    if (!v) return;
+    v[listKey] = [...(v[listKey] || []), ...list.map((item) => ({ ...item.record, editor: historyEntry.editor }))];
+    v.history = [{ ...historyEntry, note: `CSVで${name}を追加\n${list.map((item) => item.text).join("\n")}` }, ...(v.history || [])];
+  });
+  saveVehicles(vehicles);
+  return byVehicle.size;
 }

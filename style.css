@@ -543,6 +543,16 @@ td.col-shaken .item-badge{ margin-left:6px; padding:2px 8px; font-size:11px; }
 /* CSVでの一括取込 */
 .page-actions{ display:flex; gap:10px; flex-wrap:wrap; }
 .import-dialog h2{ color:var(--accent-strong); }
+.import-modes{ display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0 0 10px; }
+.import-modes label{ display:flex; gap:8px; align-items:flex-start; padding:10px 12px; border:1px solid var(--border-strong); border-radius:10px; cursor:pointer; background:var(--surface); }
+.import-modes label:has(input:checked){ border-color:var(--accent); background:var(--accent-soft); }
+.import-modes input{ margin-top:3px; accent-color:var(--accent); }
+.import-modes strong{ display:block; font-size:13px; color:var(--accent-strong); }
+.import-modes small{ display:block; font-size:11px; line-height:1.5; color:var(--ink-muted); }
+.import-safe{ margin:0 0 14px; padding:8px 12px; font-size:12px; line-height:1.6; border-radius:8px; background:var(--surface-2); color:var(--ink); }
+.import-steps textarea{ display:block; width:100%; box-sizing:border-box; margin:8px 0; font:inherit; font-size:12px; padding:8px 10px; border:1px solid var(--border-strong); border-radius:8px; resize:vertical; }
+.import-list li{ white-space:pre-line; }
+@media (max-width: 640px){ .import-modes{ grid-template-columns:1fr; } }
 .import-steps{ margin:0 0 16px; padding-left:20px; display:flex; flex-direction:column; gap:14px; font-size:13px; }
 .import-steps li strong{ display:block; margin-bottom:4px; }
 .import-steps li span{ display:block; font-size:12px; line-height:1.7; color:var(--ink-muted); margin-bottom:8px; }

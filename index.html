@@ -153,7 +153,7 @@
         </div>
         <div class="page-actions">
           <button type="button" class="btn btn-secondary" id="export-list">一覧をCSVで書き出す</button>
-          <button type="button" class="btn btn-secondary" id="open-import">CSVでまとめて取り込む</button>
+          <button type="button" class="btn btn-secondary" id="open-import">CSVでまとめて入力（追加・更新）</button>
           <button type="button" class="btn btn-primary" data-view="form" data-mode="new">＋ 新規登録</button>
         </div>
       </div>
@@ -687,16 +687,25 @@
   </dialog>
   <!-- CSVでの一括取込 -->
   <dialog id="import-dialog" class="issue-alert merge-dialog import-dialog">
-    <h2>CSVでまとめて取り込む</h2>
+    <h2>CSVでまとめて入力する</h2>
+    <div class="import-modes" role="radiogroup" aria-label="何をしますか">
+      <label><input type="radio" name="import-mode" value="add" checked><span><strong>新しい車を追加</strong><small>まだ登録していない車をまとめて登録</small></span></label>
+      <label><input type="radio" name="import-mode" value="update"><span><strong>今の車の情報を更新</strong><small>保険の更新など。入力した欄だけ変わる</small></span></label>
+      <label><input type="radio" name="import-mode" value="tax"><span><strong>自動車税の納付を追加</strong><small>毎年5月の納付をまとめて記録</small></span></label>
+      <label><input type="radio" name="import-mode" value="mileage"><span><strong>走行距離を追加</strong><small>月末などの走行距離をまとめて記録</small></span></label>
+    </div>
+    <p class="import-safe">取り込みで、車や今までの記録が消えることはありません。空欄の欄は変えません。取り込む前に、変わる内容を確認できます。</p>
     <ol class="import-steps">
       <li>
-        <strong>ひな形をダウンロードして、今の台帳から車両を貼り付けます</strong>
-        <span>1行目（列の見出し）は変えずに、2行目以降に1台ずつ入力してください。「【記入例】」の行は取り込まれません。Excelで「CSV（コンマ区切り）」として保存すれば、そのまま読み込めます。</span>
-        <button type="button" class="btn btn-secondary btn-small" id="import-template">ひな形（CSV）をダウンロード</button>
+        <strong id="import-step1-title"></strong>
+        <span id="import-step1-text"></span>
+        <button type="button" class="btn btn-secondary btn-small" id="import-template"></button>
       </li>
       <li>
-        <strong>保存したCSVファイルを選びます</strong>
+        <strong>CSVファイルを選ぶか、Excelからコピーして貼り付けます</strong>
         <input type="file" id="import-file" accept=".csv,text/csv">
+        <textarea id="import-paste" rows="4" placeholder="Excelで、1行目の見出しからデータの最後までを選んでコピーし、ここに貼り付けてください"></textarea>
+        <button type="button" class="btn btn-secondary btn-small" id="import-paste-read">貼り付けた内容を読み込む</button>
       </li>
     </ol>
     <div id="import-result" hidden>
