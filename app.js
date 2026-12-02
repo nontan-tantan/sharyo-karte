@@ -2961,6 +2961,15 @@ document.getElementById("setting-show-about").addEventListener("change", (event)
   showToast(event.target.checked ? "ダッシュボードに説明を表示します。" : "ダッシュボードの説明を表示しないようにしました。");
 });
 
+document.getElementById("reset-data").addEventListener("click", () => {
+  const count = getVehicles().length;
+  if (!window.confirm(`このブラウザに保存されている車両${count}台と、記録・報告グループ・設定をすべて消して、最初の状態に戻します。
+消したデータは元に戻せません。よろしいですか？`)) return;
+  if (!window.confirm("本当に消しますか？（もう一度確認しています）")) return;
+  clearAllAppData();
+  window.location.reload();
+});
+
 function renderSettingsView() {
   fillSettingsForm(getSettings());
   document.getElementById("setting-show-about").checked = getSettings().showAbout;

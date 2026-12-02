@@ -590,6 +590,14 @@
         </div>
 
         <div class="panel settings-panel is-wide">
+          <div class="panel-head"><h2><svg class="panel-icon is-warn" aria-hidden="true"><use href="#i-alert"/></svg>このブラウザのデータ</h2></div>
+          <div class="settings-body settings-inline">
+            <p class="view-note">車両・記録・報告グループ・設定など、このアプリで入力したデータを全部消して、最初の状態に戻します。お試しをやり直したいときに使ってください。消したデータは元に戻せません（残したい場合は、先に車両一覧の「一覧をCSVで書き出す」で保存してください）。</p>
+            <button type="button" class="btn btn-danger-outline" id="reset-data">このブラウザのデータを消す</button>
+          </div>
+        </div>
+
+        <div class="panel settings-panel is-wide">
           <div class="panel-head"><h2><svg class="panel-icon" aria-hidden="true"><use href="#i-chart"/></svg>報告グループ</h2></div>
           <div class="settings-body settings-inline">
             <p class="view-note">報告先（運輸局・教育委員会・役所の担当部署など）や、部門内の管理ごとのグループは、「報告」画面で作成・変更できます。</p>
@@ -599,6 +607,11 @@
       </div>
     </section>
 
+    <!-- 公開しているお試し版の注意（どの画面でも一番下に出す） -->
+    <p class="trial-note">
+      <strong>お試し版です。</strong>入力したデータは、今使っているブラウザの中だけに保存されます（サーバーには送られず、ほかの人には見えません）。
+      実在の会社・人・車の情報は入力せず、架空の内容やサンプルデータで試してください（「入力した人の名前」も、架空の名前で大丈夫です）。やり直したいときは、設定画面の「このブラウザのデータを消す」を使ってください。
+    </p>
   </main>
 
   <!-- 1日1回の要確認アラート -->

@@ -416,6 +416,16 @@ with sync_playwright() as p:
     page.click(".main-nav [data-view=list]")
     check("一覧が横にはみ出さない", not page.evaluate("document.documentElement.scrollWidth > innerWidth"))
 
+    print("お試し版の注意・データを消す")
+    page.set_viewport_size({"width": 1280, "height": 900})
+    check("お試し版の注意が出ている", "お試し版です" in page.inner_text(".trial-note"))
+    page.evaluate("localStorage.setItem('other-page-data', 'keep')")
+    page.click(".header-settings")
+    page.click("#reset-data")
+    page.wait_for_timeout(500)
+    check("データを消すと、車両が0台になり「はじめに」に戻る", page.evaluate("getVehicles().length") == 0 and page.is_visible("#getting-started"))
+    check("同じサイトのほかのページのデータは消さない", page.evaluate("localStorage.getItem('other-page-data')") == "keep")
+
     check("画面でエラーが起きていない", not errors, "; ".join(errors))
     browser.close()
 

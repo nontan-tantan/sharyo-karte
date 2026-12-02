@@ -490,6 +490,12 @@ function mergeVehicles(keepId, removeId, historyEntry) {
   saveVehicles(vehicles.filter((v) => v.id !== removeId).map((v) => (v.id === keepId ? keep : v)));
 }
 
+// このアプリが保存しているデータを全部消す（同じサイトのほかのページのデータは消さない）
+function clearAllAppData() {
+  [STORAGE_KEY, ID_COUNTER_KEY, REPORT_GROUPS_KEY, SETTINGS_KEY, MASTERS_KEY, ISSUE_ALERT_KEY, DRAFT_KEY].forEach((key) => localStorage.removeItem(key));
+  sessionStorage.removeItem("lastEditor");
+}
+
 // 1日1回の要確認アラート：最後に表示した日付を記録する
 const ISSUE_ALERT_KEY = "lastIssueAlertDate";
 
