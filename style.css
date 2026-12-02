@@ -93,6 +93,7 @@ main{ padding:40px 32px 64px; }
 #view-form .page-head{ margin-bottom:22px; }
 
 .view-actions{ display:flex; gap:12px; }
+.narrow-only{ display:none; }
 .btn{
   display:inline-flex;
   align-items:center;
@@ -501,8 +502,16 @@ td.col-shaken .item-badge{ margin-left:6px; padding:2px 8px; font-size:11px; }
   .view-actions{ flex-wrap:wrap; }
   .view-actions .btn{ flex:1 1 auto; justify-content:center; }
   /* 入力画面・確認画面：いちばん押したい「保存」などを一番上に横いっぱいで置き、キャンセルは一番下に */
-  #vehicle-form .view-actions, .issue-alert .view-actions{ flex-direction:column-reverse; align-items:stretch; }
-  #vehicle-form .view-actions .btn, .issue-alert .view-actions .btn{ width:100%; }
+  .issue-alert .view-actions{ flex-direction:column-reverse; align-items:stretch; }
+  .issue-alert .view-actions .btn{ width:100%; }
+  /* 登録・編集：1段目に「保存」を横いっぱい、2段目に「下書き保存」と「キャンセル」を並べる */
+  #vehicle-form .view-actions{ flex-wrap:wrap; gap:10px; }
+  #vehicle-form .view-actions .btn{ flex:1 1 0; min-width:0; }
+  #vehicle-form .view-actions .btn-primary{ order:1; flex:1 1 100%; }
+  #form-save-draft{ order:2; }
+  #form-cancel{ order:3; }
+  .wide-only{ display:none; }
+  .narrow-only{ display:inline; }
   .detail-cancel-link{ flex:1 1 100%; margin:4px 0 0; text-align:right; }
 }
 
