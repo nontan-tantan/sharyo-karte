@@ -50,10 +50,35 @@
         <img class="dash-landscape" src="assets/header-banner.png?v=2" alt="" width="1488" height="174">
       </div>
 
+      <!-- このアプリを使う場面（いつでも開ける。車両が0台のときは開いた状態） -->
+      <details class="about-app" id="about-app">
+        <summary>車両カルテは、こんな場面で使います</summary>
+        <div class="about-app-body">
+          <div class="about-app-col">
+            <h3>こんな困りごとはありませんか</h3>
+            <ul>
+              <li>車が部門ごとにバラバラに管理されていて、全体で何台あるか分からない</li>
+              <li>車検や保険の期限が、気づいたら切れていた</li>
+              <li>廃車にした車の保険料や税金を、払い続けていた</li>
+              <li>修理の回数や費用を、毎月請求書から拾ってExcelで集計している</li>
+            </ul>
+          </div>
+          <div class="about-app-col">
+            <h3>車両管理の担当者が、こう使います</h3>
+            <ul class="about-app-steps">
+              <li><b>毎朝</b>ダッシュボードで、期限が近い車・確認が必要な車を見る</li>
+              <li><b>更新したら</b>車検・保険を更新したら、その車の情報を直す</li>
+              <li><b>修理したら</b>車両カルテの「整備・修理」に記録する</li>
+              <li><b>報告の時期</b>「報告」画面で、報告先ごとの修理の集計を出す</li>
+            </ul>
+          </div>
+        </div>
+      </details>
+
       <!-- はじめに（車両が1台も登録されていないときだけ表示） -->
       <div class="getting-started" id="getting-started" hidden>
         <h2>はじめに：まず車両を登録しましょう</h2>
-        <p>車両カルテは、1台ごとの情報（車検・保険・変更の記録）をまとめて管理し、期限切れや登録内容の食い違いに気づけるようにするアプリです。次のどれかから始めてください。</p>
+        <p>1台ごとの情報（車検・保険・修理・変更の記録）をまとめて、期限切れや登録内容の食い違いに気づけるようにします。次のどれかから始めてください。</p>
         <div class="getting-started-actions">
           <button type="button" class="start-card" data-view="form" data-mode="new">
             <strong>1台ずつ登録する</strong>

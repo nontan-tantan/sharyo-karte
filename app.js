@@ -1475,7 +1475,10 @@ function renderDrafts(vehicles) {
 function renderDashboard() {
   const vehicles = getVehicles();
   renderDrafts(vehicles);
-  document.getElementById("getting-started").hidden = vehicles.some((v) => !isCancelled(v));
+  const hasVehicles = vehicles.some((v) => !isCancelled(v));
+  document.getElementById("getting-started").hidden = hasVehicles;
+  // 使う場面の説明：まだ車両がないときは開いておく（閉じたかどうかは利用者の操作に任せる）
+  if (!hasVehicles) document.getElementById("about-app").open = true;
   document.getElementById("start-sample").hidden = typeof addSampleVehicles !== "function";
   const owned = vehicles.filter((v) => !isRetired(v) && !isCancelled(v));
 

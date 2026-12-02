@@ -539,6 +539,18 @@ td.col-shaken .item-badge{ margin-left:6px; padding:2px 8px; font-size:11px; }
 #cancel-dialog .view-actions{ justify-content:flex-end; }
 
 /* 下書き：ダッシュボードのお知らせ */
+/* このアプリを使う場面 */
+.about-app{ background:var(--accent-soft); border:1px solid var(--border); border-radius:12px; padding:0 22px; margin-bottom:24px; }
+.about-app summary{ cursor:pointer; padding:14px 0; font-weight:700; font-size:15px; color:var(--accent-strong); }
+.about-app[open] summary{ border-bottom:1px solid var(--border); }
+.about-app-body{ display:grid; grid-template-columns:1fr 1fr; gap:24px; padding:16px 0 20px; }
+.about-app h3{ margin:0 0 8px; font-size:14px; color:var(--accent-strong); }
+.about-app ul{ margin:0; padding-left:1.2em; font-size:13px; line-height:1.8; color:var(--ink); }
+.about-app-steps{ list-style:none; padding-left:0 !important; }
+.about-app-steps li{ display:flex; gap:10px; align-items:baseline; }
+.about-app-steps b{ flex-shrink:0; min-width:6em; font-size:12px; color:var(--accent); }
+@media (max-width: 640px){ .about-app{ padding:0 16px; } .about-app-body{ grid-template-columns:1fr; gap:16px; } }
+
 /* はじめに（車両が0台のとき） */
 .getting-started{ background:var(--surface); border:1px solid var(--border); border-left:4px solid var(--leaf); border-radius:12px; box-shadow:var(--shadow); padding:20px 22px; margin-bottom:24px; }
 .getting-started[hidden]{ display:none; }
