@@ -222,7 +222,7 @@ function monthlyMileage(vehicle) {
   return Math.round(((last.km - first.km) / days) * 30);
 }
 
-// 報告グループ：委託元などに修理の実績を報告する車両のまとまり（例：スクールバス／報告先：教育委員会）
+// 報告グループ：運輸局・委託元などへの報告や、部門内の管理のために、修理の実績をまとめる車両のまとまり（例：スクールバス／報告先：教育委員会）
 // 車両は vehicle.reportGroups にグループのIDを持つ（複数可）。startMonth は事業年度の始まりの月（1〜12）
 const REPORT_GROUPS_KEY = "reportGroups";
 

@@ -219,7 +219,7 @@
           <span class="page-icon"><svg aria-hidden="true"><use href="#i-chart"/></svg></span>
           <div>
             <h1>報告</h1>
-            <p class="view-note">報告グループごとに、事業年度の修理回数と費用をまとめます。委託元などへの年1回の報告や、毎月の確認に使えます。</p>
+            <p class="view-note">報告グループごとに、事業年度の修理回数と費用をまとめます。運輸局・委託元などへの報告や、部門内の管理（毎月の確認）に使えます。</p>
           </div>
         </div>
       </div>
@@ -431,7 +431,7 @@
             <label>報告グループ</label>
             <div>
               <div class="group-checks" id="field-report-groups"></div>
-              <p class="field-hint">修理の実績を委託元などに報告する車両は、報告先のグループを選んでください（複数可）。グループは「報告」画面で作れます。</p>
+              <p class="field-hint">修理の実績を運輸局・委託元などに報告する車両や、部門内でまとめて管理する車両は、グループを選んでください（複数可）。グループは「報告」画面で作れます。</p>
             </div>
           </div>
         </fieldset>
@@ -592,7 +592,7 @@
         <div class="panel settings-panel is-wide">
           <div class="panel-head"><h2><svg class="panel-icon" aria-hidden="true"><use href="#i-chart"/></svg>報告グループ</h2></div>
           <div class="settings-body settings-inline">
-            <p class="view-note">報告先（教育委員会・役所の担当部署・社内の部門など）ごとのグループは、「報告」画面で作成・変更できます。</p>
+            <p class="view-note">報告先（運輸局・教育委員会・役所の担当部署など）や、部門内の管理ごとのグループは、「報告」画面で作成・変更できます。</p>
             <button type="button" class="btn btn-secondary" data-view="report">報告画面を開く</button>
           </div>
         </div>
@@ -685,7 +685,7 @@
     <h2 id="group-title">報告グループを作る</h2>
     <div class="repair-form">
       <label class="is-wide"><span>グループの名前<span class="req">必須</span></span><input type="text" id="group-name" placeholder="例：〇〇町 スクールバス"></label>
-      <label class="is-wide">報告先<input type="text" id="group-report-to" placeholder="例：〇〇町 教育委員会"></label>
+      <label class="is-wide">報告先<input type="text" id="group-report-to" placeholder="例：〇〇運輸支局／〇〇町 教育委員会／社内：貸切バス部門"></label>
       <label class="is-wide">事業年度の始まりの月<select id="group-start-month"></select></label>
       <p class="field-hint repair-severity-hint">契約の事業年度に合わせます。例：10月始まりなら、2026年度は2026年10月〜2027年9月です。</p>
     </div>
