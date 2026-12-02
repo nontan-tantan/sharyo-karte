@@ -252,6 +252,42 @@ function buildSampleRepairs() {
   };
 }
 
+// 自動車税の納付（所有している車だけ。リース車はリース会社が払う）。売却・廃車の車は、その年度までの分
+// [種類（0:自動車税 1:軽自動車税）, 税額]。13番（マツダ ボンゴバン）は今年度の記録を入れず、「記録がない」の確認用にする
+const SAMPLE_TAX = {
+  0: [0, 16000], 2: [0, 20500], 3: [0, 16000], 5: [1, 10800], 6: [1, 5000], 8: [0, 33000], 9: [1, 5000],
+  11: [0, 25500], 12: [0, 66500], 13: [0, 16000], 14: [0, 33000], 15: [0, 16000],
+};
+
+function buildSampleTax(index, vehicle) {
+  const spec = SAMPLE_TAX[index];
+  if (!spec) return [];
+  const [kindIndex, amount] = spec;
+  const today = localDateString();
+  const lastYear = taxFiscalYear(vehicle.disposal && vehicle.disposal.date ? vehicle.disposal.date : today);
+  const years = index === 13 ? [lastYear - 1] : [lastYear - 1, lastYear];
+  return years
+    .map((year) => ({ year, paidDate: `${year}-05-${String(12 + (index % 15)).padStart(2, "0")}` }))
+    .filter(({ paidDate }) => paidDate <= today)
+    .map(({ year, paidDate }) => ({
+      id: newRecordId("T"), fiscalYear: String(year), kind: TAX_KINDS[kindIndex], amount: String(amount),
+      paidDate, note: "口座振替", editor: "鈴木 一郎（総務部）",
+    }));
+}
+
+// 走行距離：月末ごとの記録（[今の走行距離, 1か月あたりの距離]）
+const SAMPLE_MILEAGE = { 0: [86420, 1450], 2: [152300, 2100], 8: [98760, 1800], 10: [231500, 4200], 13: [41200, 900] };
+
+function buildSampleMileage(index) {
+  const spec = SAMPLE_MILEAGE[index];
+  if (!spec) return [];
+  const [now, perMonth] = spec;
+  return [5, 4, 3, 2, 1, 0].map((monthsAgo) => ({
+    id: newRecordId("M"), date: dateFromToday(-30 * monthsAgo - 2), km: String(now - perMonth * monthsAgo + (monthsAgo % 2) * 37),
+    note: "月末の記録", editor: "鈴木 一郎（総務部）",
+  }));
+}
+
 // サンプルの報告グループ（自治体名などはすべて架空）。同じ名前のグループがあればそれを使う
 const SAMPLE_GROUPS = [
   { key: "school", name: "しまえなが町 スクールバス", reportTo: "しまえなが町 教育委員会", startMonth: 10 },
@@ -282,6 +318,8 @@ function addSampleVehicles() {
   const groupIds = ensureSampleGroups();
   buildSampleVehicles().forEach((vehicle, index) => {
     vehicle.repairs = repairs[index] || [];
+    vehicle.taxPayments = buildSampleTax(index, vehicle);
+    vehicle.mileageLogs = buildSampleMileage(index);
     vehicle.reportGroups = (SAMPLE_GROUP_MEMBERS[index] || []).map((key) => groupIds[key]);
     vehicle.formerIds = [];
     vehicle.id = getNextVehicleId();

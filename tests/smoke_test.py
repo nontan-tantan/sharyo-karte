@@ -53,11 +53,13 @@ with sync_playwright() as p:
     check("車検満了日の近い順で、期限切れの車が先頭", "超過" in first, first.replace("	", " "))
     page.select_option("#sort-order", "id")
     page.select_option("#filter-attention", "issue")
-    check("「確認が必要な車両だけ」で6台（修理の多い車2台を含む）", "6件を表示" in page.inner_text("#list-result-count"), page.inner_text("#list-result-count"))
+    # 6台＋（6月〜3月は）今年度の自動車税の記録がない1台。数は日付で変わるので、画面の計算と照らし合わせる
+    need = page.evaluate("getVehicles().filter((v) => !isCancelled(v) && getVehicleIssues(v).length).length")
+    check("「確認が必要な車両だけ」で、修理の多い車・税金の記録がない車を含めて絞り込める", need >= 6 and f"{need}件を表示" in page.inner_text("#list-result-count"), f"{need} / {page.inner_text('#list-result-count')}")
     with page.expect_download() as download:
         page.click("#export-list")
     exported = pathlib.Path(download.value.path()).read_bytes().decode("utf-8-sig").strip().splitlines()
-    check("「確認が必要な車両だけ」の一覧をCSVで書き出せる", len(exported) == 7 and exported[0].startswith("社内車両ID,これまでの管理番号"), f"{len(exported)}行")
+    check("「確認が必要な車両だけ」の一覧をCSVで書き出せる", len(exported) == need + 1 and exported[0].startswith("社内車両ID,これまでの管理番号"), f"{len(exported)}行")
     page.select_option("#filter-attention", "")
     insurer = "シマエナガ損害保険株式会社"
     page.select_option("#filter-insurer", insurer)
@@ -150,6 +152,18 @@ with sync_playwright() as p:
     page.click(".main-nav [data-view=dashboard]")
     check("初期値に戻すと、期限のカードの説明も30日に戻る", page.inner_text("#hint-shaken").startswith("30日"))
 
+    print("説明の表示")
+    page.click(".main-nav [data-view=dashboard]")
+    check("車両があると、説明はダッシュボードの下で閉じている", page.evaluate("document.getElementById('about-app').classList.contains('is-bottom') && !document.getElementById('about-app').open"))
+    page.click(".header-settings")
+    page.uncheck("#setting-show-about")
+    page.click(".main-nav [data-view=dashboard]")
+    check("設定で外すと、説明を表示しない", not page.is_visible("#about-app"))
+    page.click(".header-settings")
+    page.check("#setting-show-about")
+    page.click(".main-nav [data-view=dashboard]")
+    check("設定で戻すと、また表示する", page.is_visible("#about-app"))
+
     print("設定：部署・保険会社の一覧")
     page.click(".header-settings")
     depts = "[data-master=depts]"
@@ -204,9 +218,58 @@ with sync_playwright() as p:
     page.wait_for_timeout(300)
     page.click(".tab-button[data-tab=repairs]")
     check("車両を編集しても修理の記録は残る", page.locator("#repair-list .repair-item").count() == 4)
+    kept = page.evaluate("(() => { const v = getVehicles().find((x) => x.id === 'V-003'); return [(v.mileageLogs || []).length, (v.taxPayments || []).length]; })()")
+    check("車両を編集しても走行距離・自動車税の記録は残る", kept[0] == 6 and kept[1] >= 1, str(kept))
     page.click("#repair-list .repair-item >> nth=0 >> button:has-text('削除')")
     page.wait_for_timeout(200)
     check("削除すると一覧から消える", page.locator("#repair-list .repair-item").count() == 3)
+
+    print("走行距離")
+    page.click(".tab-button[data-tab=mileage]")
+    latest = page.evaluate("latestMileage(getVehicles().find((v) => v.id === 'V-003')).km")
+    check("サンプルの走行距離の記録と、1か月あたりの距離が出る", f"{latest:,} km" in page.inner_text("#mileage-summary") and "1か月あたり" in page.inner_text("#mileage-summary"), page.inner_text("#mileage-summary"))
+    page.click("[data-record-add=mileage]")
+    page.fill("#record-field-km", str(latest - 1000))
+    msgs = []
+    dialog_hooks.clear()
+    dialog_hooks.append(lambda d: (msgs.append(d.message), d.dismiss()))
+    page.click("#record-submit")
+    page.wait_for_timeout(200)
+    check("前の記録より少ない走行距離は確認が出る", msgs and "食い違って" in msgs[0], " / ".join(msgs))
+    page.fill("#record-field-km", str(latest + 500))
+    page.click("#record-submit")
+    page.wait_for_timeout(200)
+    check("走行距離を記録すると最新が変わる", f"{latest + 500:,} km" in page.inner_text("#mileage-summary"), page.inner_text("#mileage-summary"))
+    page.click(".tab-button[data-tab=repairs]")
+    page.click("#repair-add")
+    page.fill("#repair-description", "オイル交換")
+    page.select_option("#repair-severity", "軽微")
+    page.fill("#repair-mileage", str(latest + 800))
+    page.click("#repair-submit")
+    page.wait_for_timeout(200)
+    page.click(".tab-button[data-tab=mileage]")
+    check("修理の記録に入れた走行距離も並ぶ", "修理の記録から" in page.inner_text("#mileage-list") and f"{latest + 800:,} km" in page.inner_text("#mileage-summary"))
+
+    print("自動車税")
+    page.click(".tab-button[data-tab=tax]")
+    page.click("[data-record-add=tax]")
+    page.fill("#record-field-amount", "20500")
+    fy = page.evaluate("taxFiscalYear(todayString())")
+    page.select_option("#record-field-fiscalYear", str(fy + 1))
+    page.click("#record-submit")
+    page.wait_for_timeout(200)
+    check("自動車税の納付を記録できる", f"{fy + 1}年度" in page.inner_text("#tax-list"), page.inner_text("#tax-list"))
+    check("記録すると変更履歴に残る", page.evaluate("getVehicles().find((v) => v.id === 'V-003').history[0].note").startswith("自動車税の納付を記録"))
+    # 売却・廃車の年度より後の分を払っていたら知らせる（きっかけの「廃車後も払い続けていた」）
+    issue = page.evaluate("""() => {
+      const v = structuredClone(getVehicles().find((x) => x.id === 'V-003'));
+      v.status = '廃車'; v.disposal = { date: `${taxFiscalYear(todayString())}-04-10` };
+      return getVehicleIssues(v).map((i) => i.title);
+    }""")
+    check("廃車のあとの年度の自動車税を払っていたら知らせる", any("廃車のあとも自動車税" in t for t in issue), " / ".join(issue))
+    missing = page.evaluate("getVehicleIssues(getVehicles().find((v) => v.id === 'V-014')).map((i) => i.type)")
+    month = int(page.evaluate("todayString().slice(5, 7)"))
+    check("納期限を過ぎて今年度の記録がない車を知らせる（4・5月は知らせない）", ("tax-missing" in missing) == (month not in (4, 5)), str(missing))
 
     print("報告")
     page.click(".main-nav [data-view=report]")

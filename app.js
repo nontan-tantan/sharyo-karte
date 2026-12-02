@@ -650,7 +650,8 @@ document.getElementById("vehicle-form").addEventListener("submit", async (event)
 
   // 重複は上で確認済みのため、それ以外の要確認だけを確認する
   // 重複は上で確認済み。修理の多さは車両の情報を編集しても変わらないため、保存のたびには聞かない
-  const issues = getVehicleIssues(vehicle).filter((issue) => issue.type !== "duplicate" && issue.type !== "repair");
+  // 「今年度の自動車税の記録がない」も、車両の情報の編集とは関係ないため聞かない（売却・廃車後の納付は聞く）
+  const issues = getVehicleIssues(vehicle).filter((issue) => !["duplicate", "repair", "tax-missing"].includes(issue.type));
   if (issues.length) {
     const lines = issues.map((issue) => `・${issue.title}\n　${issue.detail}`).join("\n");
     const ok = window.confirm(`この内容は「確認が必要」な状態になります。\n\n${lines}\n\nこのまま保存しますか？`);
@@ -663,6 +664,8 @@ document.getElementById("vehicle-form").addEventListener("submit", async (event)
     vehicle.formerIds = existing ? existing.formerIds || [] : [];
     // フォームにない情報（修理の記録など）は、そのまま引き継ぐ
     vehicle.repairs = existing ? existing.repairs || [] : [];
+    vehicle.taxPayments = existing ? existing.taxPayments || [] : [];
+    vehicle.mileageLogs = existing ? existing.mileageLogs || [] : [];
     const changes = existing ? describeChanges(existing, vehicle) : [];
 
     vehicle.history.unshift({
@@ -675,6 +678,8 @@ document.getElementById("vehicle-form").addEventListener("submit", async (event)
   } else {
     vehicle.formerIds = [];
     vehicle.repairs = [];
+    vehicle.taxPayments = [];
+    vehicle.mileageLogs = [];
     vehicle.history = [{ date: todayString(), time: nowTimeString(), note: "新規登録", editor }];
     saveVehicle(vehicle);
   }
@@ -859,6 +864,8 @@ function renderVehicleDetail() {
 
   renderHistory(vehicle.history || []);
   renderRepairs(vehicle);
+  renderRecords("tax", vehicle);
+  renderRecords("mileage", vehicle);
 
   showDetailTab("basic");
 }
@@ -984,6 +991,7 @@ function openRepairDialog(repair = null) {
   document.getElementById("repair-shop").value = repair ? repair.shop : "";
   document.getElementById("repair-invoice").value = repair ? repair.invoice : "";
   document.getElementById("repair-accident").checked = repair ? repair.accident : false;
+  document.getElementById("repair-mileage").value = repair ? repair.mileage ?? "" : "";
   document.getElementById("repair-editor-dept").innerHTML = document.getElementById("field-editor-dept").innerHTML;
   document.getElementById("repair-editor-name").value = "";
   fillLastEditor("repair-editor-dept", "repair-editor-name");
@@ -1000,6 +1008,7 @@ const REPAIR_FIELDS = [
   ["shop", "整備工場"],
   ["invoice", "請求書の番号・メモ"],
   ["accident", "事故による修理", (v) => (v ? "はい" : "いいえ")],
+  ["mileage", "走行距離", (v) => formatKm(v)],
 ];
 
 function afterRepairChange(message) {
@@ -1027,6 +1036,7 @@ document.getElementById("repair-submit").addEventListener("click", () => {
     shop: normalizeText(value("repair-shop")),
     invoice: normalizeText(value("repair-invoice")),
     accident: document.getElementById("repair-accident").checked,
+    mileage: value("repair-mileage"),
     editor: "",
   };
   const editorName = normalizeText(value("repair-editor-name"));
@@ -1043,13 +1053,20 @@ document.getElementById("repair-submit").addEventListener("click", () => {
     errorEl.hidden = false;
     return;
   }
+  if (repair.mileage !== "" && !(Number(repair.mileage) >= 0)) {
+    errorEl.textContent = "走行距離は0以上の数字で入力してください。";
+    errorEl.hidden = false;
+    return;
+  }
+  const vehicleNow = getVehicles().find((v) => v.id === currentVehicleId);
+  if (repair.mileage !== "" && !confirmMileageOrder(vehicleNow, repair.date, Number(repair.mileage), editingRepair)) return;
   if (!confirmEditorName(editorName)) return;
   setLastEditor(editorDept, editorName);
   repair.editor = `${editorName}（${editorDept}）`;
 
   let note;
   if (editingRepair) {
-    const changes = REPAIR_FIELDS.filter(([key]) => String(editingRepair[key]) !== String(repair[key]))
+    const changes = REPAIR_FIELDS.filter(([key]) => String(editingRepair[key] ?? "") !== String(repair[key] ?? ""))
       .map(([key, label, format = (v) => v || "未入力"]) => `${label}を「${format(editingRepair[key])}」から「${format(repair[key])}」に変更`);
     if (!changes.length) {
       document.getElementById("repair-dialog").close();
@@ -1077,6 +1094,312 @@ function deleteRepairRecord(repair) {
   renderVehicleDetail();
   showDetailTab("repairs");
   showToast("修理の記録を削除しました。");
+}
+
+// 自動車税・走行距離のタブ：項目の定義（RECORD_TYPES）から、一覧と入力画面を作る
+
+function formatKm(value) {
+  return value === "" || value == null ? "未入力" : `${Number(value).toLocaleString("ja-JP")} km`;
+}
+
+function slashDate(date) {
+  return date ? date.replace(/-/g, "/") : "";
+}
+
+function taxYearOptions(current) {
+  const fy = taxFiscalYear(todayString());
+  const years = new Set([fy - 2, fy - 1, fy, fy + 1, ...(current ? [Number(current)] : [])]);
+  return Array.from(years).sort((a, b) => b - a).map((y) => [String(y), `${y}年度（${y}年4月〜${y + 1}年3月）`]);
+}
+
+// 走行距離が前後の記録と食い違う（前の記録より少ない／後の記録より多い）ときは確認する
+function confirmMileageOrder(vehicle, date, km, editing) {
+  const others = mileageReadings(vehicle).filter((r) => r.record !== editing && r.record.id !== (editing && editing.id));
+  const before = others.filter((r) => r.date <= date && r.km > km);
+  const after = others.filter((r) => r.date > date && r.km < km);
+  const odd = [...before, ...after][0];
+  if (!odd) return true;
+  return window.confirm(`走行距離が、${slashDate(odd.date)}の記録（${formatKm(odd.km)}）と食い違っています。\n日付や数字の入力ミスがないか確認してください。\n\nメーターの交換などで正しい場合は、このまま記録できます。記録しますか？`);
+}
+
+const RECORD_TYPES = {
+  tax: {
+    listKey: "taxPayments",
+    idPrefix: "T",
+    name: "自動車税の納付",
+    note: "自動車税は、毎年4月1日の持ち主に1年分かかります（年度は4月〜翌年3月、納期限は通常5月末）。リース車は、リース会社が払っていることが多いです。",
+    fields: [
+      { key: "fiscalYear", label: "年度", type: "select", required: true, options: (r) => taxYearOptions(r && r.fiscalYear), initial: () => String(taxFiscalYear(todayString())), format: (v) => `${v}年度` },
+      { key: "kind", label: "種類", type: "select", required: true, options: () => TAX_KINDS.map((k) => [k, k]), initial: () => TAX_KINDS[0] },
+      { key: "amount", label: "税額（円）", type: "number", required: true, placeholder: "例：39500", format: formatYen },
+      { key: "paidDate", label: "納付日", type: "date", required: true, initial: () => todayString(), format: slashDate },
+      { key: "note", label: "メモ", type: "text", wide: true, placeholder: "例：口座振替／納税通知書の番号" },
+    ],
+    line: (r) => `${r.fiscalYear}年度 ${r.kind} ${formatYen(r.amount)}（納付日 ${slashDate(r.paidDate)}）`,
+    sorted: (vehicle) => [...(vehicle.taxPayments || [])].sort((a, b) => Number(b.fiscalYear) - Number(a.fiscalYear) || b.paidDate.localeCompare(a.paidDate)),
+    item: (r) => ({ head: `${r.fiscalYear}年度`, tags: [[r.kind, "is-category"]], value: formatYen(r.amount), desc: `納付日 ${slashDate(r.paidDate)}`, meta: [r.note] }),
+    summary: (vehicle) => {
+      const payments = vehicle.taxPayments || [];
+      if (!payments.length) return ["納付の記録はまだありません", "記録を付けると、納期限を過ぎても今年度の記録がないときや、売却・廃車のあとも払っているときに知らせます。"];
+      const fy = taxFiscalYear(todayString());
+      const current = payments.filter((p) => Number(p.fiscalYear) === fy);
+      const total = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+      return [
+        current.length ? `${fy}年度：納付済（${current.map((p) => formatYen(p.amount)).join("、")}）` : `${fy}年度：納付の記録なし`,
+        `記録 ${payments.length}件　合計 ${formatYen(total)}`,
+      ];
+    },
+    check: (record, vehicle, editing) => {
+      const same = (vehicle.taxPayments || []).filter((p) => p.id !== (editing && editing.id) && p.fiscalYear === record.fiscalYear && p.kind === record.kind);
+      if (same.length && !window.confirm(`${record.fiscalYear}年度の${record.kind}は、すでに記録があります（${same.map((p) => formatYen(p.amount)).join("、")}）。\n二重に払っていないか確認してください。\n\n追加で記録しますか？`)) return false;
+      return true;
+    },
+    validate: (record) => (Number(record.amount) >= 0 ? "" : "税額は0以上の数字で入力してください。"),
+  },
+  mileage: {
+    listKey: "mileageLogs",
+    idPrefix: "M",
+    name: "走行距離",
+    note: "メーターの累計の走行距離を記録します。給油のときや月末など、決まったタイミングで記録すると、1か月あたりの走行距離が分かります。修理の記録に入れた走行距離も、ここに並びます。",
+    fields: [
+      { key: "date", label: "日付", type: "date", required: true, initial: () => todayString(), format: slashDate },
+      { key: "km", label: "走行距離（km）", type: "number", required: true, placeholder: "例：85230", format: formatKm },
+      { key: "note", label: "メモ", type: "text", wide: true, placeholder: "例：月末の記録／給油時" },
+    ],
+    line: (r) => `${slashDate(r.date)} ${formatKm(r.km)}`,
+    // 修理の記録に入れた走行距離も並べる（こちらは修理のタブで直す）
+    sorted: (vehicle) => [...mileageReadings(vehicle)].reverse().map((reading, i, list) => ({
+      ...reading.record,
+      _reading: reading,
+      _diff: i + 1 < list.length ? reading.km - list[i + 1].km : null,
+    })),
+    item: (r) => ({
+      head: slashDate(r._reading.date),
+      tags: r._reading.source === "repair" ? [["修理の記録から", "is-muted"]] : [],
+      value: formatKm(r._reading.km),
+      desc: r._diff === null ? "最初の記録" : `前回から ${r._diff >= 0 ? "+" : ""}${r._diff.toLocaleString("ja-JP")} km`,
+      meta: [r._reading.source === "repair" ? `修理：${r.description}` : r.note],
+      readOnly: r._reading.source === "repair",
+    }),
+    summary: (vehicle) => {
+      const latest = latestMileage(vehicle);
+      if (!latest) return ["走行距離の記録はまだありません", "オイル交換などの時期や、車の替えどきの目安になります。"];
+      const monthly = monthlyMileage(vehicle);
+      return [
+        `最新 ${formatKm(latest.km)}（${slashDate(latest.date)}）`,
+        monthly !== null ? `1か月あたり 約${monthly.toLocaleString("ja-JP")} km（直近1年の記録から）` : "",
+      ];
+    },
+    check: (record, vehicle, editing) => confirmMileageOrder(vehicle, record.date, Number(record.km), editing),
+    validate: (record) => (Number(record.km) >= 0 ? "" : "走行距離は0以上の数字で入力してください。"),
+  },
+};
+
+function renderRecords(typeName, vehicle) {
+  const type = RECORD_TYPES[typeName];
+  const [mainText, subText] = type.summary(vehicle);
+  const summary = document.getElementById(`${typeName}-summary`);
+  summary.innerHTML = "";
+  const main = document.createElement("p");
+  main.className = "repair-summary-main";
+  main.textContent = mainText;
+  summary.appendChild(main);
+  if (subText) {
+    const sub = document.createElement("p");
+    sub.className = "record-summary-sub";
+    sub.textContent = subText;
+    summary.appendChild(sub);
+  }
+  document.querySelector(`[data-record-add="${typeName}"]`).hidden = isCancelled(vehicle);
+
+  const list = document.getElementById(`${typeName}-list`);
+  list.innerHTML = "";
+  type.sorted(vehicle).forEach((record) => {
+    const view = type.item(record);
+    const li = document.createElement("li");
+    li.className = "repair-item";
+    const top = document.createElement("div");
+    top.className = "repair-top";
+    const head = document.createElement("span");
+    head.className = "repair-date";
+    head.textContent = view.head;
+    top.appendChild(head);
+    view.tags.forEach(([text, cls]) => {
+      const tag = document.createElement("span");
+      tag.className = `repair-tag ${cls}`;
+      tag.textContent = text;
+      top.appendChild(tag);
+    });
+    const value = document.createElement("span");
+    value.className = "repair-cost";
+    value.textContent = view.value;
+    top.appendChild(value);
+    li.appendChild(top);
+    const desc = document.createElement("div");
+    desc.className = "repair-desc";
+    desc.textContent = view.desc;
+    li.appendChild(desc);
+    const metaText = [...view.meta, record.editor && `入力：${record.editor}`].filter(Boolean).join("　");
+    if (metaText) {
+      const meta = document.createElement("div");
+      meta.className = "repair-meta";
+      meta.textContent = metaText;
+      li.appendChild(meta);
+    }
+    if (!isCancelled(vehicle) && !view.readOnly) {
+      const actions = document.createElement("div");
+      actions.className = "repair-actions";
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "btn-link";
+      edit.textContent = "修正";
+      edit.addEventListener("click", () => openRecordDialog(typeName, stripView(record)));
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "btn-link";
+      remove.textContent = "削除";
+      remove.addEventListener("click", () => deleteRecord(typeName, stripView(record)));
+      actions.append(edit, remove);
+      li.appendChild(actions);
+    }
+    list.appendChild(li);
+  });
+}
+
+// 一覧の表示用に足した項目（_reading など）を外して、保存されている記録の形に戻す
+function stripView(record) {
+  return Object.fromEntries(Object.entries(record).filter(([key]) => !key.startsWith("_")));
+}
+
+let editingRecord = null;
+let editingRecordType = null;
+
+function openRecordDialog(typeName, record = null) {
+  const type = RECORD_TYPES[typeName];
+  editingRecord = record;
+  editingRecordType = typeName;
+  document.getElementById("record-title").textContent = record ? `${type.name}の記録を修正する` : `${type.name}を記録する`;
+  document.getElementById("record-note").textContent = type.note;
+  document.getElementById("record-submit").textContent = record ? "修正を保存する" : "記録する";
+  const box = document.getElementById("record-fields");
+  box.innerHTML = "";
+  type.fields.forEach((field) => {
+    const label = document.createElement("label");
+    if (field.wide) label.className = "is-wide";
+    const caption = document.createElement("span");
+    caption.textContent = field.label;
+    if (field.required) {
+      const req = document.createElement("span");
+      req.className = "req";
+      req.textContent = "必須";
+      caption.appendChild(req);
+    }
+    let input;
+    if (field.type === "select") {
+      input = document.createElement("select");
+      field.options(record).forEach(([value, text]) => {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = text;
+        input.appendChild(option);
+      });
+    } else {
+      input = document.createElement("input");
+      input.type = field.type;
+      if (field.type === "number") {
+        input.min = "0";
+        input.step = "1";
+      }
+      if (field.placeholder) input.placeholder = field.placeholder;
+    }
+    input.id = `record-field-${field.key}`;
+    input.value = record ? record[field.key] ?? "" : field.initial ? field.initial() : "";
+    label.append(caption, input);
+    box.appendChild(label);
+  });
+  document.getElementById("record-editor-dept").innerHTML = document.getElementById("field-editor-dept").innerHTML;
+  document.getElementById("record-editor-name").value = "";
+  fillLastEditor("record-editor-dept", "record-editor-name");
+  document.getElementById("record-error").hidden = true;
+  document.getElementById("record-dialog").showModal();
+}
+
+document.querySelectorAll("[data-record-add]").forEach((button) => {
+  button.addEventListener("click", () => openRecordDialog(button.dataset.recordAdd));
+});
+document.getElementById("record-close").addEventListener("click", () => {
+  document.getElementById("record-dialog").close();
+});
+
+document.getElementById("record-submit").addEventListener("click", () => {
+  const type = RECORD_TYPES[editingRecordType];
+  const errorEl = document.getElementById("record-error");
+  const showError = (text) => {
+    errorEl.textContent = text;
+    errorEl.hidden = false;
+  };
+  const record = { id: editingRecord ? editingRecord.id : newRecordId(type.idPrefix), editor: "" };
+  type.fields.forEach((field) => {
+    const raw = document.getElementById(`record-field-${field.key}`).value;
+    record[field.key] = field.type === "text" ? normalizeText(raw) : raw;
+  });
+  const editorName = normalizeText(document.getElementById("record-editor-name").value);
+  const editorDept = document.getElementById("record-editor-dept").value;
+  const missing = [...type.fields.filter((f) => f.required && record[f.key] === "").map((f) => f.label), ...(editorName ? [] : ["入力した人の名前"])];
+  if (missing.length) {
+    showError(`次の項目を入力してください：${missing.join("、")}`);
+    return;
+  }
+  const problem = type.validate(record);
+  if (problem) {
+    showError(problem);
+    return;
+  }
+  const vehicle = getVehicles().find((v) => v.id === currentVehicleId);
+  if (!type.check(record, vehicle, editingRecord)) return;
+  if (!confirmEditorName(editorName)) return;
+  setLastEditor(editorDept, editorName);
+  record.editor = `${editorName}（${editorDept}）`;
+
+  let note;
+  if (editingRecord) {
+    const changes = type.fields
+      .filter((f) => String(editingRecord[f.key] ?? "") !== String(record[f.key] ?? ""))
+      .map((f) => {
+        const format = f.format || ((v) => v || "未入力");
+        return `${f.label}を「${format(editingRecord[f.key] ?? "")}」から「${format(record[f.key])}」に変更`;
+      });
+    if (!changes.length) {
+      document.getElementById("record-dialog").close();
+      return;
+    }
+    note = `${type.name}の記録を修正：${type.line(editingRecord)}\n${changes.join("\n")}`;
+  } else {
+    note = `${type.name}を記録：${type.line(record)}`;
+  }
+  saveVehicleRecord(currentVehicleId, type.listKey, record, { date: todayString(), time: nowTimeString(), note, editor: record.editor });
+  document.getElementById("record-dialog").close();
+  const tab = editingRecordType;
+  renderVehicleDetail();
+  showDetailTab(tab);
+  showToast(editingRecord ? `${type.name}の記録を修正しました。` : `${type.name}を記録しました。`);
+});
+
+function deleteRecord(typeName, record) {
+  const type = RECORD_TYPES[typeName];
+  const ok = window.confirm(`次の${type.name}の記録を削除します。よろしいですか？\n\n${type.line(record)}\n\n（削除したことは変更履歴に残ります）`);
+  if (!ok) return;
+  const last = getLastEditor();
+  const editor = last ? `${last.name}（${last.dept}）` : "不明";
+  saveVehicleRecord(currentVehicleId, type.listKey, null, {
+    date: todayString(),
+    time: nowTimeString(),
+    note: `${type.name}の記録を削除：${type.line(record)}`,
+    editor,
+  }, record.id);
+  renderVehicleDetail();
+  showDetailTab(typeName);
+  showToast(`${type.name}の記録を削除しました。`);
 }
 
 function renderHistory(history) {
@@ -1587,8 +1910,21 @@ function renderDashboard() {
   renderDrafts(vehicles);
   const hasVehicles = vehicles.some((v) => !isCancelled(v));
   document.getElementById("getting-started").hidden = hasVehicles;
-  // 使う場面の説明：まだ車両がないときは開いておく（閉じたかどうかは利用者の操作に任せる）
-  if (!hasVehicles) document.getElementById("about-app").open = true;
+  // 使う場面の説明：まだ車両がないときは一番上に開いて置く。
+  // 車両を登録したあとは、毎日見る人の邪魔にならないよう、閉じて一番下に移す（読みたいときだけ開ける）
+  const about = document.getElementById("about-app");
+  const wasAtTop = !about.classList.contains("is-bottom");
+  if (!hasVehicles) {
+    document.getElementById("getting-started").before(about);
+    about.classList.remove("is-bottom");
+    about.open = true;
+  } else if (wasAtTop) {
+    document.querySelector("#view-dashboard .settings-link").before(about);
+    about.classList.add("is-bottom");
+    about.open = false;
+  }
+  // 設定で「表示しない」にした人には、車両があるときは出さない
+  about.hidden = hasVehicles && !getSettings().showAbout;
   document.getElementById("start-sample").hidden = typeof addSampleVehicles !== "function";
   const owned = vehicles.filter((v) => !isRetired(v) && !isCancelled(v));
 
@@ -1928,7 +2264,8 @@ function toCsv(rows) {
 // 車両一覧のCSV書き出し：取り込みのひな形と同じ見出しの列を先に並べ、別のブラウザへの引っ越しにも使えるようにする
 function vehicleExportRows(vehicles, allVehicles) {
   const yesNo = (value) => (value ? "あり" : "なし");
-  const extraHeaders = ["保険料の年額（円）", "修理回数", "修理費用の合計（円）", "報告グループ", "確認が必要な内容", "登録取消"];
+  const extraHeaders = ["保険料の年額（円）", "修理回数", "修理費用の合計（円）", "最新の走行距離（km）", "走行距離の記録日", "今年度の自動車税（円）", "報告グループ", "確認が必要な内容", "登録取消"];
+  const thisTaxYear = taxFiscalYear(todayString());
   const header = ["社内車両ID", ...IMPORT_COLUMNS.map((c) => c.label), ...extraHeaders];
   const rows = vehicles.map((v) => {
     const ins = v.insurance || {};
@@ -1968,6 +2305,9 @@ function vehicleExportRows(vehicles, allVehicles) {
       annual,
       repairs.length,
       repairs.reduce((sum, r) => sum + (Number(r.cost) || 0), 0),
+      latestMileage(v) ? latestMileage(v).km : "",
+      latestMileage(v) ? slash(latestMileage(v).date) : "",
+      (v.taxPayments || []).filter((p) => Number(p.fiscalYear) === thisTaxYear).reduce((sum, p) => sum + (Number(p.amount) || 0), 0) || "",
       reportGroupNames(v.reportGroups).join("、"),
       getVehicleIssues(v, allVehicles).map((issue) => issue.title).join("／"),
       isCancelled(v) ? "取消" : "",
@@ -2383,8 +2723,15 @@ function fillSettingsForm(settings) {
   });
 }
 
+// 説明の表示・非表示は、チェックを変えたらすぐ保存する（警告の基準の「保存する」とは別）
+document.getElementById("setting-show-about").addEventListener("change", (event) => {
+  saveSettings({ ...getSettings(), showAbout: event.target.checked });
+  showToast(event.target.checked ? "ダッシュボードに説明を表示します。" : "ダッシュボードの説明を表示しないようにしました。");
+});
+
 function renderSettingsView() {
   fillSettingsForm(getSettings());
+  document.getElementById("setting-show-about").checked = getSettings().showAbout;
   document.getElementById("settings-error").hidden = true;
   renderMasterPanels();
 }
@@ -2408,7 +2755,7 @@ document.getElementById("settings-submit").addEventListener("click", () => {
     return;
   }
   errorEl.hidden = true;
-  saveSettings(settings);
+  saveSettings({ ...getSettings(), ...settings });
   showToast("警告の基準を保存しました。");
 });
 

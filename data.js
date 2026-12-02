@@ -105,13 +105,94 @@ function newRepairId() {
 
 // repair.id が既存の記録と同じなら置き換え、なければ追加する。repair が null なら repairId の記録を削除する
 function saveRepair(vehicleId, repair, historyEntry, repairId = repair && repair.id) {
+  saveVehicleRecord(vehicleId, "repairs", repair, historyEntry, repairId);
+}
+
+// 1台に複数件持つ記録（修理・自動車税の納付・走行距離）の追加・修正・削除。どれも変更履歴に残す
+function saveVehicleRecord(vehicleId, listKey, record, historyEntry, recordId = record && record.id) {
   const vehicles = getVehicles();
   const vehicle = vehicles.find((v) => v.id === vehicleId);
   if (!vehicle) return;
-  const repairs = (vehicle.repairs || []).filter((r) => r.id !== repairId);
-  vehicle.repairs = repair ? [...repairs, repair] : repairs;
+  const list = (vehicle[listKey] || []).filter((r) => r.id !== recordId);
+  vehicle[listKey] = record ? [...list, record] : list;
   vehicle.history = [historyEntry, ...(vehicle.history || [])];
   saveVehicles(vehicles);
+}
+
+function newRecordId(prefix) {
+  return `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function localDateString(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// 自動車税：4月1日の持ち主に1年分かかる（年度は4月〜翌年3月、納期限は通常5月末）
+// vehicle.taxPayments に { id, fiscalYear, kind, amount, paidDate, note, editor } を持つ
+const TAX_KINDS = ["自動車税（種別割）", "軽自動車税（種別割）"];
+
+function taxFiscalYear(dateString) {
+  const [y, m] = dateString.split("-").map(Number);
+  return m >= 4 ? y : y - 1;
+}
+
+function taxIssues(vehicle) {
+  const payments = vehicle.taxPayments || [];
+  if (!payments.length) return [];
+  const issues = [];
+  const disposalDate = vehicle.disposal && vehicle.disposal.date;
+  if (isRetired(vehicle) && disposalDate) {
+    // 売却・廃車した年度より後の年度の分を払っている＝払う必要がなかったおそれ
+    const fy = taxFiscalYear(disposalDate);
+    const after = payments.filter((p) => Number(p.fiscalYear) > fy).map((p) => `${p.fiscalYear}年度`);
+    if (after.length) {
+      issues.push({
+        type: "tax",
+        title: "売却・廃車のあとも自動車税を払っています",
+        detail: `${vehicle.status === "廃車" ? "廃車日" : "売却日"}（${disposalDate.replace(/-/g, "/")}）は${fy}年度ですが、その後の${after.join("・")}の納付記録があります。自動車税は4月1日の持ち主にかかるため、払う必要がなかったおそれがあります。名義変更・抹消の手続きと還付を確認してください。`,
+      });
+    }
+  }
+  if (!isRetired(vehicle)) {
+    // 記録を付けている車だけ：納期限（5月末）を過ぎても今年度の分の記録がない
+    const today = localDateString();
+    const fy = taxFiscalYear(today);
+    const month = Number(today.slice(5, 7));
+    const pastDue = month >= 6 || month <= 3;
+    if (pastDue && !payments.some((p) => Number(p.fiscalYear) === fy)) {
+      issues.push({
+        type: "tax-missing",
+        title: `${fy}年度の自動車税の納付記録がありません`,
+        detail: "納期限（通常5月末）を過ぎています。納付済みなら記録を入れ、まだなら納付を確認してください。",
+      });
+    }
+  }
+  return issues;
+}
+
+// 走行距離：vehicle.mileageLogs の記録と、修理の記録に入れた走行距離の両方を、日付順に並べる
+function mileageReadings(vehicle) {
+  const logs = (vehicle.mileageLogs || []).map((r) => ({ date: r.date, km: Number(r.km), source: "log", record: r }));
+  const fromRepairs = (vehicle.repairs || [])
+    .filter((r) => r.mileage !== "" && r.mileage != null)
+    .map((r) => ({ date: r.date, km: Number(r.mileage), source: "repair", record: r }));
+  return [...logs, ...fromRepairs].sort((a, b) => a.date.localeCompare(b.date) || a.km - b.km);
+}
+
+function latestMileage(vehicle) {
+  const readings = mileageReadings(vehicle);
+  return readings.length ? readings[readings.length - 1] : null;
+}
+
+// 1か月あたりの走行距離（直近1年の記録から。30日以上離れた2つ以上の記録が必要）
+function monthlyMileage(vehicle) {
+  const readings = mileageReadings(vehicle).filter((r) => r.date > dateYearsAgo(1));
+  if (readings.length < 2) return null;
+  const first = readings[0];
+  const last = readings[readings.length - 1];
+  const days = (new Date(last.date) - new Date(first.date)) / 86400000;
+  if (days < 30 || last.km < first.km) return null;
+  return Math.round(((last.km - first.km) / days) * 30);
 }
 
 // 報告グループ：委託元などに修理の実績を報告する車両のまとまり（例：スクールバス／報告先：教育委員会）
@@ -240,6 +321,7 @@ const DEFAULT_SETTINGS = {
   highCostRepair: 100000, // この金額（円）以上の修理を「高額」とする
   repairTotalYears: 1, // 直近1年で
   repairTotalCount: 3, // 修理が3回以上 → 更新を検討
+  showAbout: true, // ダッシュボードの下に「こんな場面で使います」を出すか
   powertrainYears: 3, // 直近3年で
   powertrainCount: 2, // エンジン系・ミッション系の修理が2回以上 → 危険信号
 };
@@ -346,6 +428,7 @@ function getVehicleIssues(vehicle, vehicles = getVehicles()) {
     });
   });
   issues.push(...repairAlertIssues(vehicle));
+  issues.push(...taxIssues(vehicle));
   return issues;
 }
 
@@ -360,6 +443,8 @@ function mergeVehicles(keepId, removeId, historyEntry) {
   keep.formerIds = [...(keep.formerIds || []), remove.id, ...(remove.formerIds || [])];
   // 修理の記録は両方の分を残す（同じ車両の記録なので、まとめても数は変わらない）
   keep.repairs = [...(keep.repairs || []), ...(remove.repairs || [])];
+  keep.taxPayments = [...(keep.taxPayments || []), ...(remove.taxPayments || [])];
+  keep.mileageLogs = [...(keep.mileageLogs || []), ...(remove.mileageLogs || [])];
   keep.reportGroups = Array.from(new Set([...(keep.reportGroups || []), ...(remove.reportGroups || [])]));
   const carriedOver = (remove.history || []).map((entry) => ({
     ...entry,

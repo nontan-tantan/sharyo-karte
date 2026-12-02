@@ -109,7 +109,7 @@
         <div class="summary-item is-muted"><svg class="summary-icon" aria-hidden="true"><use href="#i-pause"/></svg><div class="num" id="sum-paused">0</div><div class="label">休止中</div><div class="hint">保有しているが、今は使っていない</div></div>
         <div class="summary-item warn is-insurance"><svg class="summary-icon" aria-hidden="true"><use href="#i-shield"/></svg><div class="num" id="sum-insurance">0</div><div class="label">保険期限が近い／超過</div><div class="hint" id="hint-insurance">30日以内または期限切れ</div></div>
         <div class="summary-item warn"><svg class="summary-icon" aria-hidden="true"><use href="#i-wrench"/></svg><div class="num" id="sum-shaken">0</div><div class="label">車検期限が近い／超過</div><div class="hint" id="hint-shaken">30日以内または期限切れ</div></div>
-        <div class="summary-item warn"><svg class="summary-icon" aria-hidden="true"><use id="sum-issues-icon" href="#i-alert"/></svg><div class="num" id="sum-issues">0</div><div class="label">確認が必要</div><div class="hint" title="登録内容の食い違いチェックの結果。保険・車検の期限とは別に数えます">解約漏れ・重複登録・修理の多さ</div></div>
+        <div class="summary-item warn"><svg class="summary-icon" aria-hidden="true"><use id="sum-issues-icon" href="#i-alert"/></svg><div class="num" id="sum-issues">0</div><div class="label">確認が必要</div><div class="hint" title="登録内容の食い違いチェックの結果。保険・車検の期限とは別に数えます">解約漏れ・重複登録・修理の多さ・税金</div></div>
       </div>
 
       <div class="panels">
@@ -272,6 +272,8 @@
           <button type="button" class="tab-button" role="tab" data-tab="own"><svg class="tab-icon" aria-hidden="true"><use href="#i-car"/></svg>所有／リース</button>
           <button type="button" class="tab-button" role="tab" data-tab="insurance"><svg class="tab-icon" aria-hidden="true"><use href="#i-shield"/></svg>保険</button>
           <button type="button" class="tab-button" role="tab" data-tab="repairs"><svg class="tab-icon" aria-hidden="true"><use href="#i-wrench"/></svg>整備・修理</button>
+          <button type="button" class="tab-button" role="tab" data-tab="tax"><svg class="tab-icon" aria-hidden="true"><use href="#i-check"/></svg>自動車税</button>
+          <button type="button" class="tab-button" role="tab" data-tab="mileage"><svg class="tab-icon" aria-hidden="true"><use href="#i-chart"/></svg>走行距離</button>
           <button type="button" class="tab-button" role="tab" data-tab="history"><svg class="tab-icon" aria-hidden="true"><use href="#i-clock"/></svg>変更履歴</button>
         </div>
         <div class="tab-panel" id="panel-basic" role="tabpanel">
@@ -289,6 +291,20 @@
             <button type="button" class="btn btn-primary btn-small" id="repair-add">＋ 修理を記録する</button>
           </div>
           <ul class="repair-list" id="repair-list"></ul>
+        </div>
+        <div class="tab-panel" id="panel-tax" role="tabpanel" hidden>
+          <div class="repair-head">
+            <div class="repair-summary" id="tax-summary"></div>
+            <button type="button" class="btn btn-primary btn-small" data-record-add="tax">＋ 納付を記録する</button>
+          </div>
+          <ul class="repair-list" id="tax-list"></ul>
+        </div>
+        <div class="tab-panel" id="panel-mileage" role="tabpanel" hidden>
+          <div class="repair-head">
+            <div class="repair-summary" id="mileage-summary"></div>
+            <button type="button" class="btn btn-primary btn-small" data-record-add="mileage">＋ 走行距離を記録する</button>
+          </div>
+          <ul class="repair-list" id="mileage-list"></ul>
         </div>
         <div class="tab-panel" id="panel-history" role="tabpanel" hidden>
           <p class="history-count" id="history-count"></p>
@@ -536,6 +552,14 @@
         </div>
 
         <div class="panel settings-panel is-wide">
+          <div class="panel-head"><h2><svg class="panel-icon" aria-hidden="true"><use href="#i-home"/></svg>ダッシュボードの表示</h2></div>
+          <div class="settings-body">
+            <label class="settings-check"><input type="checkbox" id="setting-show-about"> 「車両カルテは、こんな場面で使います」の説明を表示する（ダッシュボードの一番下）</label>
+            <p class="field-hint">毎日使う方は、外しておくと画面がすっきりします。車両がまだ1台もないときは、この設定に関係なく一番上に表示します。設定はこのブラウザだけに保存されるので、初めて別のパソコンやスマホで開く人には表示されます。</p>
+          </div>
+        </div>
+
+        <div class="panel settings-panel is-wide">
           <div class="panel-head"><h2><svg class="panel-icon" aria-hidden="true"><use href="#i-chart"/></svg>報告グループ</h2></div>
           <div class="settings-body settings-inline">
             <p class="view-note">報告先（教育委員会・役所の担当部署・社内の部門など）ごとのグループは、「報告」画面で作成・変更できます。</p>
@@ -596,6 +620,7 @@
       <label>費用（円）<input type="number" id="repair-cost" min="0" step="1" placeholder="例：48000"></label>
       <label>整備工場<input type="text" id="repair-shop" placeholder="例：北斗オートサービス"></label>
       <label class="is-wide">請求書の番号・メモ<input type="text" id="repair-invoice" placeholder="例：請求書 No.2026-0412"></label>
+      <label>走行距離（km）<input type="number" id="repair-mileage" min="0" step="1" placeholder="例：85230"></label>
       <label class="repair-check"><input type="checkbox" id="repair-accident"> 事故による修理</label>
     </div>
     <div class="merge-editor">
@@ -606,6 +631,22 @@
     <div class="view-actions">
       <button type="button" class="btn btn-secondary" id="repair-close">キャンセル</button>
       <button type="button" class="btn btn-primary" id="repair-submit">記録する</button>
+    </div>
+  </dialog>
+
+  <!-- 自動車税の納付・走行距離の記録（項目は app.js の RECORD_TYPES から作る） -->
+  <dialog id="record-dialog" class="issue-alert merge-dialog repair-dialog">
+    <h2 id="record-title"></h2>
+    <p class="view-note" id="record-note"></p>
+    <div class="repair-form" id="record-fields"></div>
+    <div class="merge-editor">
+      <select id="record-editor-dept"></select>
+      <input type="text" id="record-editor-name" placeholder="入力した人の名前（フルネーム。例：田中 花子）">
+    </div>
+    <p class="form-error" id="record-error" hidden></p>
+    <div class="view-actions">
+      <button type="button" class="btn btn-secondary" id="record-close">キャンセル</button>
+      <button type="button" class="btn btn-primary" id="record-submit">記録する</button>
     </div>
   </dialog>
 
