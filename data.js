@@ -93,7 +93,34 @@ function setVehicleCancellation(id, cancellation, historyEntry) {
 }
 
 // 修理の記録：1台に複数件持つ（vehicle.repairs）。追加・修正・削除はどれも変更履歴に残す
-const REPAIR_CATEGORIES = ["エンジン系", "ミッション系", "ブレーキ", "足回り", "電装系", "車体・外装", "その他"];
+const REPAIR_CATEGORIES = ["エンジン系", "ミッション系", "ブレーキ", "足回り", "電装系", "車体・外装", "その他", "定期点検"];
+
+// 定期点検（法定点検）：整備・修理の記録に「定期点検」として入れる。修理の回数や警告には数えない
+const INSPECTION_CATEGORY = "定期点検";
+const INSPECTION_INTERVALS = ["3", "6", "12"]; // か月ごと（事業用は3か月、自家用の貨物・教習車などは6か月、自家用の乗用車は12か月など）
+
+function isInspection(repair) {
+  return repair.category === INSPECTION_CATEGORY;
+}
+
+// 日付を月単位で進める（月末を超える日は、その月の末日にする。例：1月31日＋3か月＝4月30日）
+function addMonths(dateString, months) {
+  const [y, m, d] = dateString.split("-").map(Number);
+  const total = y * 12 + (m - 1) + months;
+  const ny = Math.floor(total / 12);
+  const nm = (total % 12) + 1;
+  const lastDay = new Date(ny, nm, 0).getDate();
+  return `${ny}-${String(nm).padStart(2, "0")}-${String(Math.min(d, lastDay)).padStart(2, "0")}`;
+}
+
+// 次の定期点検の期限：前回の点検日＋間隔。間隔がない車は null、点検の記録がまだない車は { last: null }
+function nextInspection(vehicle) {
+  const months = Number(vehicle.inspectionMonths);
+  if (!months) return null;
+  const dates = (vehicle.repairs || []).filter(isInspection).map((r) => r.date).sort();
+  const last = dates[dates.length - 1] || null;
+  return { months, last, due: last ? addMonths(last, months) : null };
+}
 const REPAIR_SEVERITIES = ["軽微", "通常", "重要"];
 function isHighCostRepair(repair) {
   return Number(repair.cost) >= getSettings().highCostRepair;
@@ -257,20 +284,23 @@ function buildRepairReport(group, year) {
   });
   details.sort((a, b) => a.repair.date.localeCompare(b.repair.date) || a.vehicle.id.localeCompare(b.vehicle.id, "ja", { numeric: true }));
   const sum = (items) => items.reduce((total, { repair }) => total + (Number(repair.cost) || 0), 0);
+  // 修理と定期点検は分けて数える（点検は修理の回数に入れない）
+  const split = (items) => {
+    const repairs = items.filter(({ repair }) => !isInspection(repair));
+    const inspections = items.filter(({ repair }) => isInspection(repair));
+    return { count: repairs.length, cost: sum(repairs), inspectionCount: inspections.length, inspectionCost: sum(inspections) };
+  };
+  const total = split(details);
   return {
     months,
     vehicles,
     details,
-    monthly: months.map((month) => {
-      const items = details.filter(({ repair }) => repair.date.startsWith(month));
-      return { month, count: items.length, cost: sum(items) };
-    }),
-    byVehicle: vehicles.map((vehicle) => {
-      const items = details.filter((d) => d.vehicle.id === vehicle.id);
-      return { vehicle, count: items.length, cost: sum(items) };
-    }),
-    totalCount: details.length,
-    totalCost: sum(details),
+    monthly: months.map((month) => ({ month, ...split(details.filter(({ repair }) => repair.date.startsWith(month))) })),
+    byVehicle: vehicles.map((vehicle) => ({ vehicle, ...split(details.filter((d) => d.vehicle.id === vehicle.id)) })),
+    totalCount: total.count,
+    totalCost: total.cost,
+    totalInspectionCount: total.inspectionCount,
+    totalInspectionCost: total.inspectionCost,
   };
 }
 
@@ -318,6 +348,7 @@ function findDuplicateVehicles(vehicle, vehicles = getVehicles(), excludeId = ve
 const SETTINGS_KEY = "settings";
 const DEFAULT_SETTINGS = {
   expiryAlertDays: 30, // 保険・車検の期限の何日前から知らせるか
+  inspectionAlertDays: 14, // 定期点検の何日前から知らせるか（3か月ごとの点検があるため、車検・保険より短く）
   highCostRepair: 100000, // この金額（円）以上の修理を「高額」とする
   repairTotalYears: 1, // 直近1年で
   repairTotalCount: 3, // 修理が3回以上 → 更新を検討
@@ -386,7 +417,7 @@ function dateYearsAgo(years) {
 function repairAlertIssues(vehicle) {
   if (isRetired(vehicle)) return [];
   const settings = getSettings();
-  const counted = (vehicle.repairs || []).filter((r) => r.severity !== "軽微");
+  const counted = (vehicle.repairs || []).filter((r) => r.severity !== "軽微" && !isInspection(r));
   const since = (years) => counted.filter((r) => r.date > dateYearsAgo(years));
   const issues = [];
   const recent = since(settings.repairTotalYears);

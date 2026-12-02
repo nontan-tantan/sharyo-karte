@@ -51,6 +51,7 @@ function vehicleFieldDefinitions(after) {
     ["売却金額", (v) => dis(v).amount, formatYen, (v) => v.status === "売却済"],
     ["売却・廃車の理由・メモ", (v) => dis(v).note, null, isRetired],
     ["車検満了日", (v) => v.shakenExpiresAt, formatDate],
+    ["定期点検の間隔", (v) => (v.inspectionMonths ? `${v.inspectionMonths}か月ごと` : ""), (v) => v || "管理しない"],
     ["所有かリースか", (v) => v.ownership],
     ["購入日", (v) => v.purchaseDate, formatDate, (v) => v.ownership !== "リース"],
     ["リース開始日", (v) => v.lease && v.lease.start, formatDate, (v) => v.ownership === "リース"],
@@ -240,6 +241,7 @@ function fillForm(vehicle) {
   document.getElementById("field-usage").value = vehicle.usage || "";
   document.getElementById("field-status").value = vehicle.status || "稼働中";
   document.getElementById("field-shaken").value = vehicle.shakenExpiresAt || "";
+  document.getElementById("field-inspection").value = vehicle.inspectionMonths || "";
 
   const disposal = vehicle.disposal || {};
   document.getElementById("field-disposal-date").value = disposal.date || "";
@@ -610,6 +612,7 @@ document.getElementById("vehicle-form").addEventListener("submit", async (event)
     usage: normalizeText(document.getElementById("field-usage").value),
     status: document.getElementById("field-status").value,
     shakenExpiresAt: document.getElementById("field-shaken").value,
+    inspectionMonths: document.getElementById("field-inspection").value,
     ownership: isLease ? "リース" : "所有",
     purchaseDate: isLease ? "" : document.getElementById("field-purchase-date").value,
     lease: {
@@ -833,11 +836,12 @@ function renderVehicleDetail() {
 
   // 期限切れ・期限間近（ダッシュボードから開いたときに、何の期限かすぐ分かるように）
   const expiries = getVehicleExpiries(vehicle);
-  expiries.forEach(({ label, days, renewText }) => {
+  expiries.forEach(({ label, days, renewText, noRecord }) => {
     const strong = document.createElement("strong");
-    strong.textContent = days < 0 ? `期限切れ：${label}を${-days}日過ぎています` : `期限間近：${label}まで${days === 0 ? "今日まで" : `あと${days}日`}です`;
+    strong.textContent = noRecord ? `確認：${label}の記録がまだありません`
+      : days < 0 ? `期限切れ：${label}を${-days}日過ぎています` : `期限間近：${label}まで${days === 0 ? "今日まで" : `あと${days}日`}です`;
     const p = document.createElement("div");
-    p.textContent = `${renewText}（「編集する」から入力できます）`;
+    p.textContent = label.startsWith("定期点検") ? renewText : `${renewText}（「編集する」から入力できます）`;
     warningText.appendChild(strong);
     warningText.appendChild(p);
   });
@@ -909,7 +913,9 @@ function formatRepairLine(repair) {
 
 function renderRepairs(vehicle) {
   const repairs = [...(vehicle.repairs || [])].sort((a, b) => b.date.localeCompare(a.date));
-  const counted = repairs.filter((r) => r.severity !== "軽微");
+  const inspections = repairs.filter(isInspection);
+  const fixes = repairs.filter((r) => !isInspection(r));
+  const counted = fixes.filter((r) => r.severity !== "軽微");
   const total = repairs.reduce((sum, r) => sum + (Number(r.cost) || 0), 0);
 
   const summary = document.getElementById("repair-summary");
@@ -917,9 +923,18 @@ function renderRepairs(vehicle) {
   const main = document.createElement("p");
   main.className = "repair-summary-main";
   main.textContent = repairs.length
-    ? `修理 ${counted.length}回（ほかに軽微な修理 ${repairs.length - counted.length}回）　費用の合計 ${total.toLocaleString("ja-JP")}円`
+    ? `修理 ${counted.length}回（ほかに軽微な修理 ${fixes.length - counted.length}回）` + (inspections.length ? `　定期点検 ${inspections.length}回` : "") + `　費用の合計 ${total.toLocaleString("ja-JP")}円`
     : "修理の記録はまだありません";
   summary.appendChild(main);
+  const next = nextInspection(vehicle);
+  if (next) {
+    const line = document.createElement("p");
+    line.className = "record-summary-sub";
+    line.textContent = next.last
+      ? `定期点検（${next.months}か月ごと）：前回 ${formatDate(next.last)}　次回の目安 ${formatDate(next.due)}`
+      : `定期点検（${next.months}か月ごと）：点検の記録がまだありません。点検を受けたら、修理箇所「定期点検」で記録してください。`;
+    summary.appendChild(line);
+  }
   if (counted.length) {
     const chips = document.createElement("p");
     chips.className = "repair-chips";
@@ -948,7 +963,7 @@ function renderRepairs(vehicle) {
     top.appendChild(date);
     const tags = [
       [repair.category, "is-category"],
-      [`重要度：${repair.severity}`, repair.severity === "重要" ? "is-danger" : repair.severity === "軽微" ? "is-muted" : ""],
+      ...(isInspection(repair) ? [] : [[`重要度：${repair.severity}`, repair.severity === "重要" ? "is-danger" : repair.severity === "軽微" ? "is-muted" : ""]]),
       ...(isHighCostRepair(repair) ? [["高額", "is-danger"]] : []),
       ...(repair.accident ? [["事故による修理", "is-caution"]] : []),
     ];
@@ -1050,6 +1065,13 @@ function afterRepairChange(message) {
 }
 
 document.getElementById("repair-add").addEventListener("click", () => openRepairDialog());
+// 定期点検は修理ではないので、重要度は「軽微」にしておく（修理の回数・警告には数えない）
+document.getElementById("repair-category").addEventListener("change", (event) => {
+  if (isInspection({ category: event.target.value })) {
+    document.getElementById("repair-severity").value = "軽微";
+    if (!document.getElementById("repair-description").value) document.getElementById("repair-description").value = "定期点検";
+  }
+});
 document.getElementById("repair-close").addEventListener("click", () => {
   document.getElementById("repair-dialog").close();
 });
@@ -1763,7 +1785,18 @@ function getVehicleExpiries(vehicle) {
   ]
     .filter(([, date]) => date)
     .map(([label, date, renewText]) => ({ label, days: daysUntil(date), renewText }))
-    .filter(({ days }) => days <= getSettings().expiryAlertDays);
+    .filter(({ days }) => days <= getSettings().expiryAlertDays)
+    .concat(inspectionExpiry(vehicle));
+}
+
+// 定期点検：期限が近い・過ぎている、または点検の記録がまだない
+function inspectionExpiry(vehicle) {
+  const next = nextInspection(vehicle);
+  if (!next) return [];
+  const renewText = "点検を受けたら、「整備・修理」に修理箇所「定期点検」として記録してください。";
+  if (!next.last) return [{ label: "定期点検", days: null, renewText, noRecord: true }];
+  const days = daysUntil(next.due);
+  return days <= getSettings().inspectionAlertDays ? [{ label: `定期点検（${next.months}か月）の時期`, days, renewText, due: next.due }] : [];
 }
 
 // 期限日が30日以内か過ぎている車両を、期限の近い順に返す（売却済・廃車・登録取消は除く）
@@ -1776,6 +1809,50 @@ function getExpiringVehicles(vehicles, getDate) {
     .map((item) => ({ ...item, days: daysUntil(item.date) }))
     .filter((item) => item.days <= alertDays)
     .sort((a, b) => a.days - b.days);
+}
+
+// 定期点検：間隔を決めている車があるときだけ表示する。記録がない車は「記録なし」として先頭に
+function renderInspectionPanel(vehicles) {
+  const managed = vehicles.filter((v) => !isRetired(v) && !isCancelled(v) && nextInspection(v));
+  document.getElementById("inspection-panel").hidden = managed.length === 0;
+  const items = managed
+    .map((vehicle) => ({ vehicle, item: inspectionExpiry(vehicle)[0] }))
+    .filter(({ item }) => item)
+    .sort((a, b) => (a.item.noRecord ? -Infinity : a.item.days) - (b.item.noRecord ? -Infinity : b.item.days));
+  const list = document.getElementById("inspection-list");
+  list.innerHTML = "";
+  document.getElementById("inspection-count").textContent = `${items.length}件`;
+  if (!items.length) {
+    renderEmptyRow(list);
+    return;
+  }
+  items.forEach(({ vehicle, item }) => {
+    const next = nextInspection(vehicle);
+    const li = document.createElement("li");
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "item-row";
+    const main = document.createElement("div");
+    main.className = "item-main";
+    const id = document.createElement("div");
+    id.className = "id";
+    id.textContent = vehicle.id;
+    const name = document.createElement("div");
+    name.className = "name";
+    name.textContent = vehicle.model || "（車種未入力）";
+    const sub = document.createElement("div");
+    sub.className = "sub";
+    sub.textContent = `${[vehicle.dept, vehicle.usage].filter(Boolean).join(" ／ ")}　${next.months}か月ごと　` +
+      (next.last ? `前回：${formatDate(next.last)}　次回：${formatDate(next.due)}` : "点検の記録がまだありません");
+    main.append(id, name, sub);
+    const badge = document.createElement("span");
+    badge.className = item.noRecord || item.days < 0 ? "item-badge is-overdue" : "item-badge";
+    badge.textContent = item.noRecord ? "記録なし" : expiryBadgeText(item.days);
+    row.append(main, badge);
+    row.addEventListener("click", () => openVehicleDetail(vehicle.id));
+    li.appendChild(row);
+    list.appendChild(li);
+  });
 }
 
 function renderEmptyRow(list) {
@@ -1985,6 +2062,7 @@ function renderDashboard() {
 
   renderExpiryList("insurance-list", "insurance-count", insuranceItems, "保険終了日");
   renderExpiryList("shaken-list", "shaken-count", shakenItems, "車検満了日");
+  renderInspectionPanel(vehicles);
   renderIssueList(flagged);
 }
 
@@ -2365,7 +2443,7 @@ function toCsv(rows) {
 // 車両一覧のCSV書き出し：取り込みのひな形と同じ見出しの列を先に並べ、別のブラウザへの引っ越しにも使えるようにする
 function vehicleExportRows(vehicles, allVehicles) {
   const yesNo = (value) => (value ? "あり" : "なし");
-  const extraHeaders = ["保険料の年額（円）", "修理回数", "修理費用の合計（円）", "最新の走行距離（km）", "走行距離の記録日", "今年度の自動車税（円）", "報告グループ", "確認が必要な内容", "登録取消"];
+  const extraHeaders = ["保険料の年額（円）", "修理回数", "修理費用の合計（円）", "次の定期点検", "最新の走行距離（km）", "走行距離の記録日", "今年度の自動車税（円）", "報告グループ", "確認が必要な内容", "登録取消"];
   const thisTaxYear = taxFiscalYear(todayString());
   const header = ["社内車両ID", ...IMPORT_COLUMNS.map((c) => c.label), ...extraHeaders];
   const rows = vehicles.map((v) => {
@@ -2383,6 +2461,7 @@ function vehicleExportRows(vehicles, allVehicles) {
       usage: v.usage,
       status: v.status,
       shakenExpiresAt: slash(v.shakenExpiresAt),
+      inspectionMonths: v.inspectionMonths || "",
       ownership: v.ownership,
       purchaseDate: slash(v.purchaseDate),
       leaseStart: slash(lease.start),
@@ -2404,8 +2483,9 @@ function vehicleExportRows(vehicles, allVehicles) {
       v.id,
       ...IMPORT_COLUMNS.map((c) => values[c.key]),
       annual,
-      repairs.length,
-      repairs.reduce((sum, r) => sum + (Number(r.cost) || 0), 0),
+      repairs.filter((r) => !isInspection(r)).length,
+      repairs.filter((r) => !isInspection(r)).reduce((sum, r) => sum + (Number(r.cost) || 0), 0),
+      nextInspection(v) && nextInspection(v).due ? slash(nextInspection(v).due) : "",
       latestMileage(v) ? latestMileage(v).km : "",
       latestMileage(v) ? slash(latestMileage(v).date) : "",
       (v.taxPayments || []).filter((p) => Number(p.fiscalYear) === thisTaxYear).reduce((sum, p) => sum + (Number(p.amount) || 0), 0) || "",
@@ -2565,7 +2645,8 @@ function renderReportBody(group, year) {
   [
     ["対象の車両", `${report.vehicles.length}台`],
     ["修理回数", `${report.totalCount}回`],
-    ["費用の合計", `${report.totalCost.toLocaleString("ja-JP")}円`],
+    ["修理費用の合計", `${report.totalCost.toLocaleString("ja-JP")}円`],
+    ...(report.totalInspectionCount ? [["定期点検", `${report.totalInspectionCount}回　${report.totalInspectionCost.toLocaleString("ja-JP")}円`]] : []),
   ].forEach(([label, value]) => {
     const item = document.createElement("div");
     item.className = "report-summary-item";
@@ -2578,7 +2659,7 @@ function renderReportBody(group, year) {
 
   const note = document.createElement("p");
   note.className = "view-note report-note";
-  note.textContent = `${group.name}（報告先：${group.reportTo || "未入力"}）　${fiscalYearLabel(year, group.startMonth)}。修理回数は軽微な修理も含め、修理の実施日で数えています。`;
+  note.textContent = `${group.name}（報告先：${group.reportTo || "未入力"}）　${fiscalYearLabel(year, group.startMonth)}。修理回数は軽微な修理も含め、修理の実施日で数えています。定期点検は修理と分けて数えています。`;
   body.appendChild(note);
 
   if (!report.vehicles.length) {
@@ -2603,14 +2684,14 @@ function renderReportBody(group, year) {
   };
 
   section("月別", reportTable(
-    ["月", "修理回数", "費用（円）"],
-    report.monthly.map((m) => [monthLabel(m.month), m.count, m.cost]),
-    ["合計", report.totalCount, report.totalCost]
+    ["月", "修理回数", "修理費用（円）", "定期点検の回数", "定期点検の費用（円）"],
+    report.monthly.map((m) => [monthLabel(m.month), m.count, m.cost, m.inspectionCount, m.inspectionCost]),
+    ["合計", report.totalCount, report.totalCost, report.totalInspectionCount, report.totalInspectionCost]
   ));
   section("車両別", reportTable(
-    ["車両ID", "これまでの管理番号", "車種", "ナンバー", "修理回数", "費用（円）"],
-    report.byVehicle.map(({ vehicle, count, cost }) => [vehicle.id, vehicle.legacyNumber || "", vehicle.model, vehicle.plate, count, cost]),
-    ["合計", "", "", "", report.totalCount, report.totalCost]
+    ["車両ID", "これまでの管理番号", "車種", "ナンバー", "修理回数", "修理費用（円）", "定期点検の回数", "定期点検の費用（円）"],
+    report.byVehicle.map(({ vehicle, count, cost, inspectionCount, inspectionCost }) => [vehicle.id, vehicle.legacyNumber || "", vehicle.model, vehicle.plate, count, cost, inspectionCount, inspectionCost]),
+    ["合計", "", "", "", report.totalCount, report.totalCost, report.totalInspectionCount, report.totalInspectionCost]
   ));
   if (report.details.length) {
     section("明細", reportTable(
@@ -2646,14 +2727,14 @@ document.getElementById("report-csv-summary").addEventListener("click", () => {
     ["作成日", todayString().replace(/-/g, "/")],
     [],
     ["月別"],
-    ["月", "修理回数", "費用（円）"],
-    ...report.monthly.map((m) => [`${m.month.slice(0, 4)}年${Number(m.month.slice(5))}月`, m.count, m.cost]),
-    ["合計", report.totalCount, report.totalCost],
+    ["月", "修理回数", "修理費用（円）", "定期点検の回数", "定期点検の費用（円）"],
+    ...report.monthly.map((m) => [`${m.month.slice(0, 4)}年${Number(m.month.slice(5))}月`, m.count, m.cost, m.inspectionCount, m.inspectionCost]),
+    ["合計", report.totalCount, report.totalCost, report.totalInspectionCount, report.totalInspectionCost],
     [],
     ["車両別"],
-    ["車両ID", "これまでの管理番号", "車種", "ナンバー", "修理回数", "費用（円）"],
-    ...report.byVehicle.map(({ vehicle, count, cost }) => [vehicle.id, vehicle.legacyNumber || "", vehicle.model, vehicle.plate, count, cost]),
-    ["合計", "", "", "", report.totalCount, report.totalCost],
+    ["車両ID", "これまでの管理番号", "車種", "ナンバー", "修理回数", "修理費用（円）", "定期点検の回数", "定期点検の費用（円）"],
+    ...report.byVehicle.map(({ vehicle, count, cost, inspectionCount, inspectionCost }) => [vehicle.id, vehicle.legacyNumber || "", vehicle.model, vehicle.plate, count, cost, inspectionCount, inspectionCost]),
+    ["合計", "", "", "", report.totalCount, report.totalCost, report.totalInspectionCount, report.totalInspectionCost],
   ];
   downloadText(`${group.name}_${year}年度_集計.csv`, toCsv(rows));
 });
@@ -2860,6 +2941,7 @@ document.getElementById("import-submit").addEventListener("click", () => {
 
 const SETTING_FIELDS = [
   ["setting-expiry-days", "expiryAlertDays", "期限の何日前から"],
+  ["setting-inspection-days", "inspectionAlertDays", "定期点検の何日前から"],
   ["setting-high-cost", "highCostRepair", "高額修理の金額"],
   ["setting-total-years", "repairTotalYears", "修理が多い：直近の年数"],
   ["setting-total-count", "repairTotalCount", "修理が多い：回数"],

@@ -224,6 +224,18 @@ function sampleRepair(days, category, severity, description, cost, shop, invoice
   };
 }
 
+// 定期点検の間隔（か月）と、点検の記録（今日から何日前）。バスは3か月ごと
+// 8番：もうすぐ次の点検／10番：点検の時期を過ぎている／14番：点検はまだ先
+const SAMPLE_INSPECTIONS = {
+  8: [3, [-80, -170]],
+  10: [3, [-100, -190]],
+  14: [3, [-20, -110]],
+};
+
+function sampleInspection(days, months) {
+  return sampleRepair(days, "定期点検", "軽微", `${months}か月点検`, months === 3 ? 18700 : 24200, "北斗オートサービス", "請求書（定期点検）");
+}
+
 function buildSampleRepairs() {
   return {
     // トヨタ ハイエース：一般的な修理と軽微な交換
@@ -318,6 +330,11 @@ function addSampleVehicles() {
   const groupIds = ensureSampleGroups();
   buildSampleVehicles().forEach((vehicle, index) => {
     vehicle.repairs = repairs[index] || [];
+    if (SAMPLE_INSPECTIONS[index]) {
+      const [months, days] = SAMPLE_INSPECTIONS[index];
+      vehicle.inspectionMonths = String(months);
+      vehicle.repairs = [...vehicle.repairs, ...days.map((d) => sampleInspection(d, months))];
+    }
     vehicle.taxPayments = buildSampleTax(index, vehicle);
     vehicle.mileageLogs = buildSampleMileage(index);
     vehicle.reportGroups = (SAMPLE_GROUP_MEMBERS[index] || []).map((key) => groupIds[key]);

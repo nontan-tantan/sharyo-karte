@@ -10,6 +10,7 @@ const IMPORT_COLUMNS = [
   { key: "usage", label: "用途", example: "資材運搬" },
   { key: "status", label: "稼働状態", example: "稼働中", note: "空欄なら稼働中" },
   { key: "shakenExpiresAt", label: "車検満了日", example: "2027/3/31" },
+  { key: "inspectionMonths", label: "定期点検の間隔（か月）", example: "", note: "3／6／12（空欄なら管理しない）" },
   { key: "ownership", label: "所有／リース", example: "所有", note: "空欄なら所有" },
   { key: "purchaseDate", label: "購入日", example: "2022/4/1" },
   { key: "leaseStart", label: "リース開始日", example: "" },
@@ -185,6 +186,7 @@ function checkImportRows(text, options) {
       usage: get("usage"),
       status,
       shakenExpiresAt: date("shakenExpiresAt", "車検満了日"),
+      inspectionMonths: get("inspectionMonths").replace(/か月|ヶ月|ヵ月|カ月/, ""),
       ownership,
       purchaseDate: isLease ? "" : date("purchaseDate", "購入日"),
       lease: {
@@ -214,6 +216,7 @@ function checkImportRows(text, options) {
     };
 
     // 登録フォームと同じ必須チェック・日付の前後チェック
+    if (vehicle.inspectionMonths && !INSPECTION_INTERVALS.includes(vehicle.inspectionMonths)) problems.push(`定期点検の間隔「${get("inspectionMonths")}」は使えません（3／6／12）`);
     if (!vehicle.model) problems.push("車種が空欄です");
     if (!vehicle.plate) problems.push("ナンバーが空欄です");
     if (!vehicle.dept) problems.push("使用部署が空欄です");
@@ -373,6 +376,12 @@ function checkUpdateRows(text, options) {
     if (has("usage")) v.usage = value("usage");
     if (has("status")) v.status = oneOf("status", "稼働状態", ["稼働中", "休止中", "売却済", "廃車"]);
     if (has("shakenExpiresAt")) v.shakenExpiresAt = date("shakenExpiresAt", "車検満了日");
+    if (has("inspectionMonths")) {
+      const months = value("inspectionMonths").replace(/か月|ヶ月|ヵ月|カ月/, "");
+      if (months === "なし" || months === "0") v.inspectionMonths = "";
+      else if (INSPECTION_INTERVALS.includes(months)) v.inspectionMonths = months;
+      else problems.push(`定期点検の間隔「${value("inspectionMonths")}」は使えません（3／6／12、やめるときは「なし」）`);
+    }
     if (has("ownership")) v.ownership = oneOf("ownership", "所有／リース", ["所有", "リース"]);
     if (has("purchaseDate")) v.purchaseDate = date("purchaseDate", "購入日");
     if (has("leaseStart")) v.lease.start = date("leaseStart", "リース開始日");

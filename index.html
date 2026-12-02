@@ -123,6 +123,11 @@
         </div>
       </div>
 
+      <div class="panel panel-wide" id="inspection-panel" hidden>
+        <div class="panel-head"><h2><svg class="panel-icon" aria-hidden="true"><use href="#i-clipboard"/></svg>定期点検の時期が近い／過ぎている車両</h2><span class="count" id="inspection-count"></span></div>
+        <ul class="item-list" id="inspection-list"></ul>
+      </div>
+
       <div class="panel panel-wide">
         <div class="panel-head"><h2><svg class="panel-icon is-warn" aria-hidden="true"><use href="#i-alert"/></svg>登録内容の食い違いチェックで確認が必要な車両</h2><span class="count" id="issues-count"></span></div>
         <ul class="item-list" id="issues-list"></ul>
@@ -411,6 +416,18 @@
             </div>
           </div>
           <div class="field-row">
+            <label for="field-inspection">定期点検の間隔</label>
+            <div>
+              <select id="field-inspection" name="inspectionMonths">
+                <option value="">管理しない</option>
+                <option value="3">3か月ごと（バス・タクシー・事業用トラックなど）</option>
+                <option value="6">6か月ごと（自家用の貨物車・教習車など）</option>
+                <option value="12">12か月ごと（自家用の乗用車など）</option>
+              </select>
+              <p class="field-hint">選ぶと、「整備・修理」に「定期点検」として記録した日から、次の点検の時期を知らせます。</p>
+            </div>
+          </div>
+          <div class="field-row">
             <label>報告グループ</label>
             <div>
               <div class="group-checks" id="field-report-groups"></div>
@@ -527,6 +544,7 @@
             <p class="view-note">会社や車種によって適切な基準は違います。整備工場などと相談して決めてください。修理の回数には、重要度「軽微」の修理は数えません。</p>
             <div class="settings-rows">
               <p>保険・車検の期限の <input type="number" id="setting-expiry-days" min="1" step="1"> 日前から知らせる</p>
+              <p>定期点検の時期の <input type="number" id="setting-inspection-days" min="1" step="1"> 日前から知らせる</p>
               <p><input type="number" id="setting-high-cost" min="1" step="1" class="is-wide"> 円以上の修理を「高額」とする</p>
               <p>直近 <input type="number" id="setting-total-years" min="1" step="1"> 年で、修理が <input type="number" id="setting-total-count" min="1" step="1"> 回以上なら「修理が多い車両（更新を検討）」</p>
               <p>直近 <input type="number" id="setting-powertrain-years" min="1" step="1"> 年で、エンジン系・ミッション系の修理が <input type="number" id="setting-powertrain-count" min="1" step="1"> 回以上なら「危険信号」</p>

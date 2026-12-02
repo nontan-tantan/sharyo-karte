@@ -282,6 +282,24 @@ with sync_playwright() as p:
     month = int(page.evaluate("todayString().slice(5, 7)"))
     check("納期限を過ぎて今年度の記録がない車を知らせる（4・5月は知らせない）", ("tax-missing" in missing) == (month not in (4, 5)), str(missing))
 
+    print("定期点検")
+    page.click(".main-nav [data-view=dashboard]")
+    panel = page.inner_text("#inspection-panel")
+    check("ダッシュボードに、点検の時期を過ぎた車・近い車が出る", page.is_visible("#inspection-panel") and "V-011" in panel and "V-009" in panel and "V-015" not in panel, panel[:200])
+    page.click("#inspection-list .item-row:has-text('V-011')")
+    check("車両カルテに点検の時期を過ぎた警告が出る", "定期点検（3か月）の時期を" in page.inner_text("#detail-warning-text"), page.inner_text("#detail-warning-text")[:120])
+    v11 = page.evaluate("getVehicles().find((v) => v.id === 'V-011')")
+    page.click(".tab-button[data-tab=repairs]")
+    page.click("#repair-add")
+    page.select_option("#repair-category", "定期点検")
+    check("修理箇所を定期点検にすると、重要度が軽微になる", page.input_value("#repair-severity") == "軽微")
+    page.fill("#repair-cost", "18700")
+    page.click("#repair-submit")
+    page.wait_for_timeout(200)
+    check("点検を記録すると、次の点検が3か月後になる", page.evaluate("nextInspection(getVehicles().find((v) => v.id === 'V-011')).due") == page.evaluate("addMonths(todayString(), 3)"))
+    check("点検は修理の多さの警告に数えない", page.evaluate("repairAlertIssues(getVehicles().find((v) => v.id === 'V-011')).length") == page.evaluate("repairAlertIssues({ ...getVehicles().find((v) => v.id === 'V-011'), repairs: getVehicles().find((v) => v.id === 'V-011').repairs.filter((r) => !isInspection(r)) }).length"))
+    check("月末の日付も正しく進む", page.evaluate("addMonths('2026-11-30', 3)") == "2027-02-28")
+
     print("報告")
     page.click(".main-nav [data-view=report]")
     check("サンプルの報告グループが3つある", page.locator("#group-list li").count() == 3)
@@ -293,7 +311,7 @@ with sync_playwright() as p:
         const year = Number(document.getElementById("report-year").value);
         const months = fiscalYearMonths(year, group.startMonth);
         const repairs = getVehicles().filter((v) => (v.reportGroups || []).includes(group.id))
-            .flatMap((v) => v.repairs || []).filter((r) => months.includes(r.date.slice(0, 7)));
+            .flatMap((v) => v.repairs || []).filter((r) => months.includes(r.date.slice(0, 7)) && !isInspection(r));
         return { count: repairs.length, cost: repairs.reduce((t, r) => t + (Number(r.cost) || 0), 0) };
     }""")
     summary_text = page.inner_text(".report-summary")
@@ -317,12 +335,13 @@ with sync_playwright() as p:
 
     print("重複の統合")
     page.click("#vehicle-table-body tr:has-text('V-015')")
+    both = page.evaluate("getVehicles().filter((v) => ['V-009', 'V-015'].includes(v.id)).reduce((n, v) => n + (v.repairs || []).length, 0)")
     page.click("#detail-warning-text button:has-text('1台にまとめる')")
     page.click("#merge-submit")
     page.wait_for_timeout(300)
     check("まとめると、もう一方のIDが「まとめる前の車両ID」に残る", "まとめる前の車両ID" in page.inner_text("#panel-basic"))
     page.click(".tab-button[data-tab=repairs]")
-    check("まとめると、両方の修理の記録が残る", page.locator("#repair-list .repair-item").count() == 2)
+    check("まとめると、両方の修理の記録が残る", page.locator("#repair-list .repair-item").count() == both)
 
     print("CSVの一括取込")
     csv = (
