@@ -88,7 +88,19 @@ function updateOwnershipFields() {
 }
 
 // 売却済・廃車のときだけ売却・廃車の情報欄を表示し、状態に合わせて項目名を切り替える
+// 稼働状態の意味（選んだ状態の説明を、プルダウンの下に出す）
+const STATUS_HINTS = {
+  "稼働中": "今、業務で使っている車です。",
+  "休止中": "会社で保有しているが、今は使っていない車です（長い修理の待ち、使う部署がなくなった、売却や廃車を検討中など）。ナンバーが付いている間は、車検・保険・税金がかかり続けます。",
+  "売却済": "売却して、会社の車ではなくなった車です。保険の解約を忘れていないか確認しましょう。",
+  "廃車": "廃車の手続きをした車です。保険の解約を忘れていないか確認しましょう。",
+};
+function updateStatusHint() {
+  document.getElementById("status-hint").textContent = STATUS_HINTS[document.getElementById("field-status").value] || "";
+}
+
 function updateDisposalFields() {
+  updateStatusHint();
   const status = document.getElementById("field-status").value;
   const isScrapped = status === "廃車";
   // 売却済・廃車の車両は、車検満了日がなくても保存できる
