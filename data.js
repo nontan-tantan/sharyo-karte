@@ -254,6 +254,46 @@ function saveSettings(settings) {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 }
 
+// 選択肢の一覧（部署・保険会社）：設定画面で追加・名前の変更・削除ができる
+const MASTERS_KEY = "masters";
+const MASTER_KINDS = {
+  depts: { label: "部署", defaults: ["総務部", "営業部", "工事第一課", "工事第二課", "運行管理部"] },
+  insurers: { label: "保険会社", defaults: ["シマエナガ損害保険株式会社", "丹頂総合保険株式会社", "美唄PIPA保険サービス"] },
+};
+
+function getMasterList(kind) {
+  const raw = localStorage.getItem(MASTERS_KEY);
+  const saved = raw ? JSON.parse(raw) : {};
+  return Array.isArray(saved[kind]) ? saved[kind] : [...MASTER_KINDS[kind].defaults];
+}
+
+function saveMasterList(kind, list) {
+  const raw = localStorage.getItem(MASTERS_KEY);
+  const saved = raw ? JSON.parse(raw) : {};
+  saved[kind] = list;
+  localStorage.setItem(MASTERS_KEY, JSON.stringify(saved));
+}
+
+// その名前を使っている車（登録取消の車は数えない）
+function vehiclesUsingMaster(kind, name, vehicles = getVehicles()) {
+  return vehicles.filter((v) => !isCancelled(v) && (kind === "depts"
+    ? v.dept === name
+    : v.insurance && v.insurance.active && v.insurance.company === name));
+}
+
+// 名前を変えたら、登録済みの車の部署・保険会社も新しい名前にそろえる（取消の車もそろえる）
+function renameMaster(kind, oldName, newName) {
+  saveMasterList(kind, getMasterList(kind).map((n) => (n === oldName ? newName : n)));
+  const vehicles = getVehicles();
+  let changed = 0;
+  vehicles.forEach((v) => {
+    if (kind === "depts" && v.dept === oldName) { v.dept = newName; changed += 1; }
+    if (kind === "insurers" && v.insurance && v.insurance.company === oldName) { v.insurance.company = newName; changed += 1; }
+  });
+  if (changed) saveVehicles(vehicles);
+  return changed;
+}
+
 // 今日から years 年前の日付（YYYY-MM-DD）
 function dateYearsAgo(years) {
   const d = new Date();

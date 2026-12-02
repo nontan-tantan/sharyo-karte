@@ -236,7 +236,7 @@ function fillForm(vehicle) {
   document.getElementById("field-legacy-number").value = vehicle.legacyNumber || "";
   document.getElementById("field-model").value = vehicle.model || "";
   document.getElementById("field-plate").value = vehicle.plate || "";
-  document.getElementById("field-dept").value = vehicle.dept || "総務部";
+  setSelectValue(document.getElementById("field-dept"), vehicle.dept, true);
   document.getElementById("field-usage").value = vehicle.usage || "";
   document.getElementById("field-status").value = vehicle.status || "稼働中";
   document.getElementById("field-shaken").value = vehicle.shakenExpiresAt || "";
@@ -255,7 +255,7 @@ function fillForm(vehicle) {
 
   const hasInsurance = !!(vehicle.insurance && vehicle.insurance.active);
   document.getElementById("field-has-insurance").checked = hasInsurance;
-  document.getElementById("field-insurance-company").value = (vehicle.insurance && vehicle.insurance.company) || "";
+  setSelectValue(document.getElementById("field-insurance-company"), vehicle.insurance && vehicle.insurance.company, true);
   document.getElementById("field-insurance-start").value = (vehicle.insurance && vehicle.insurance.period && vehicle.insurance.period.start) || "";
   document.getElementById("field-insurance-end").value = (vehicle.insurance && vehicle.insurance.period && vehicle.insurance.period.end) || "";
   document.getElementById("field-premium-cycle").value = (vehicle.insurance && vehicle.insurance.premiumCycle) || "年払い";
@@ -295,10 +295,44 @@ function confirmEditorName(name) {
   );
 }
 
+// 部署・保険会社の選択肢を、設定画面の一覧から作る
+function fillMasterOptions(select, names, allLabel) {
+  const current = select.value;
+  select.innerHTML = "";
+  const items = allLabel ? [["", allLabel], ...names.map((n) => [n, n])] : names.map((n) => [n, n]);
+  items.forEach(([value, label]) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    select.appendChild(option);
+  });
+  if (items.some(([value]) => value === current)) select.value = current;
+}
+
+function populateMasterSelects() {
+  const depts = getMasterList("depts");
+  fillMasterOptions(document.getElementById("field-dept"), depts);
+  fillMasterOptions(document.getElementById("field-editor-dept"), depts);
+  fillMasterOptions(document.getElementById("filter-dept"), depts, "部署：すべて");
+  fillMasterOptions(document.getElementById("field-insurance-company"), getMasterList("insurers"));
+}
+
+// 選択肢に値を入れる。一覧から消した部署・保険会社の車を開いたときは keepUnknown で選択肢に足して、値を消さない
+function setSelectValue(select, value, keepUnknown) {
+  if (value && keepUnknown && !Array.from(select.options).some((o) => o.value === value)) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = `${value}（設定の一覧にない名前）`;
+    select.appendChild(option);
+  }
+  select.value = value || "";
+  if (select.selectedIndex < 0) select.selectedIndex = 0;
+}
+
 function fillLastEditor(deptId, nameId) {
   const last = getLastEditor();
   if (!last) return;
-  document.getElementById(deptId).value = last.dept;
+  setSelectValue(document.getElementById(deptId), last.dept, false);
   document.getElementById(nameId).value = last.name;
 }
 
@@ -1336,6 +1370,10 @@ document.querySelectorAll("[data-view]").forEach((el) => {
       renderReportView();
     }
 
+    if (target === "settings") {
+      renderSettingsView();
+    }
+
     if (target === "dashboard") {
       renderDashboard();
     }
@@ -2345,14 +2383,12 @@ function fillSettingsForm(settings) {
   });
 }
 
-document.getElementById("open-settings").addEventListener("click", () => {
+function renderSettingsView() {
   fillSettingsForm(getSettings());
   document.getElementById("settings-error").hidden = true;
-  document.getElementById("settings-dialog").showModal();
-});
-document.getElementById("settings-close").addEventListener("click", () => {
-  document.getElementById("settings-dialog").close();
-});
+  renderMasterPanels();
+}
+
 document.getElementById("settings-default").addEventListener("click", () => {
   fillSettingsForm(DEFAULT_SETTINGS);
 });
@@ -2371,11 +2407,106 @@ document.getElementById("settings-submit").addEventListener("click", () => {
     errorEl.hidden = false;
     return;
   }
+  errorEl.hidden = true;
   saveSettings(settings);
-  document.getElementById("settings-dialog").close();
-  renderDashboard();
   showToast("警告の基準を保存しました。");
 });
+
+// 部署・保険会社の一覧：追加・名前の変更・削除
+function renderMasterPanels() {
+  const vehicles = getVehicles();
+  document.querySelectorAll("[data-master]").forEach((panel) => {
+    const kind = panel.dataset.master;
+    const names = getMasterList(kind);
+    panel.querySelector("[data-master-count]").textContent = `${names.length}件`;
+    const list = panel.querySelector("[data-master-list]");
+    list.innerHTML = "";
+    names.forEach((name) => {
+      const uses = vehiclesUsingMaster(kind, name, vehicles).length;
+      const li = document.createElement("li");
+      const label = document.createElement("span");
+      label.className = "master-name";
+      label.textContent = name;
+      const count = document.createElement("span");
+      count.className = "master-uses";
+      count.textContent = `${uses}台`;
+      const rename = document.createElement("button");
+      rename.type = "button";
+      rename.className = "btn-link";
+      rename.textContent = "名前を変える";
+      rename.addEventListener("click", () => renameMasterItem(kind, name));
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "btn-link is-danger";
+      remove.textContent = "削除";
+      remove.addEventListener("click", () => deleteMasterItem(kind, name));
+      li.append(label, count, rename, remove);
+      list.appendChild(li);
+    });
+  });
+}
+
+function masterNameProblem(kind, name, except) {
+  if (!name) return "名前を入力してください。";
+  if (getMasterList(kind).some((n) => n === name && n !== except)) return `「${name}」はすでにあります。`;
+  return "";
+}
+
+function afterMasterChange() {
+  populateMasterSelects();
+  renderMasterPanels();
+}
+
+document.querySelectorAll("[data-master-add]").forEach((form) => {
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const kind = form.closest("[data-master]").dataset.master;
+    const input = form.querySelector("input");
+    const name = normalizeText(input.value).trim();
+    const problem = masterNameProblem(kind, name);
+    if (problem) {
+      showToast(problem);
+      return;
+    }
+    saveMasterList(kind, [...getMasterList(kind), name]);
+    input.value = "";
+    afterMasterChange();
+    showToast(`${MASTER_KINDS[kind].label}「${name}」を追加しました。`);
+  });
+});
+
+function renameMasterItem(kind, oldName) {
+  const label = MASTER_KINDS[kind].label;
+  const input = window.prompt(`${label}「${oldName}」の新しい名前を入力してください。\nこの${label}の車も、まとめて新しい名前になります。`, oldName);
+  if (input === null) return;
+  const newName = normalizeText(input).trim();
+  if (newName === oldName) return;
+  const problem = masterNameProblem(kind, newName, oldName);
+  if (problem) {
+    window.alert(problem);
+    return;
+  }
+  const changed = renameMaster(kind, oldName, newName);
+  afterMasterChange();
+  showToast(`「${oldName}」を「${newName}」に変えました${changed ? `（車${changed}台も変更）` : ""}。`);
+}
+
+function deleteMasterItem(kind, name) {
+  const label = MASTER_KINDS[kind].label;
+  const uses = vehiclesUsingMaster(kind, name).length;
+  if (uses) {
+    window.alert(`${label}「${name}」は、今${uses}台の車で使われているため削除できません。\n先にその車の${label}を変えてください。名前が変わっただけなら「名前を変える」を使ってください。`);
+    return;
+  }
+  if (getMasterList(kind).length <= 1) {
+    window.alert(`${label}は1つ以上必要です。`);
+    return;
+  }
+  if (!window.confirm(`${label}「${name}」を選択肢から削除します。よろしいですか？`)) return;
+  saveMasterList(kind, getMasterList(kind).filter((n) => n !== name));
+  afterMasterChange();
+  showToast(`${label}「${name}」を削除しました。`);
+}
 
 // 動作確認用：サンプルデータの追加（sample-data.js を外したときはボタンごと無効）
 document.getElementById("add-sample").addEventListener("click", () => {
@@ -2397,6 +2528,7 @@ document.getElementById("start-sample").addEventListener("click", () => {
   document.getElementById("add-sample").click();
 });
 
+populateMasterSelects();
 renderDashboard();
 showView("dashboard");
 showDailyIssueAlert();

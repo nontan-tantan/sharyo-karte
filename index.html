@@ -35,6 +35,7 @@
       <button type="button" class="nav-link" data-view="list"><svg class="nav-icon" aria-hidden="true"><use href="#i-car"/></svg>車両一覧</button>
       <button type="button" class="nav-link" data-view="report"><svg class="nav-icon" aria-hidden="true"><use href="#i-chart"/></svg>報告</button>
     </nav>
+    <button type="button" class="nav-link header-settings" data-view="settings" title="警告の基準・部署・保険会社を変える"><svg class="nav-icon" aria-hidden="true"><use href="#i-gear"/></svg>設定</button>
   </header>
 
   <main>
@@ -56,6 +57,7 @@
         <div class="about-app-body">
           <div class="about-app-col">
             <h3>こんな困りごとはありませんか</h3>
+            <p class="about-app-lead">運送会社・バス会社・営業車の多い会社など、車をたくさん持つ会社で</p>
             <ul>
               <li>車が部門ごとにバラバラに管理されていて、全体で何台あるか分からない</li>
               <li>車検や保険の期限が、気づいたら切れていた</li>
@@ -133,7 +135,7 @@
 
       <!-- 動作確認用（本番運用時は sample-data.js とあわせて外す） -->
       <p class="settings-link">
-        <button type="button" class="btn-link" id="open-settings">警告の基準を変える（期限の日数・高額修理・修理の多さ）</button>
+        <button type="button" class="btn-link" data-view="settings">設定：警告の基準・部署・保険会社を変える</button>
       </p>
 
       <div class="dev-tools">
@@ -157,14 +159,7 @@
       </div>
 
       <div class="filter-bar">
-        <select id="filter-dept">
-          <option value="">部署：すべて</option>
-          <option>総務部</option>
-          <option>営業部</option>
-          <option>工事第一課</option>
-          <option>工事第二課</option>
-          <option>運行管理部</option>
-        </select>
+        <select id="filter-dept" aria-label="部署"></select>
         <select id="filter-usage">
           <option value="">用途：すべて</option>
         </select>
@@ -353,13 +348,7 @@
           </div>
           <div class="field-row">
             <label for="field-dept">使用部署</label>
-            <select id="field-dept" name="dept">
-              <option>総務部</option>
-              <option>営業部</option>
-              <option>工事第一課</option>
-              <option>工事第二課</option>
-              <option>運行管理部</option>
-            </select>
+            <select id="field-dept" name="dept"></select>
           </div>
           <div class="field-row">
             <label for="field-usage">用途</label>
@@ -442,11 +431,7 @@
           <div class="conditional-fields" id="insurance-fields">
             <div class="field-row">
               <label for="field-insurance-company">保険会社</label>
-              <select id="field-insurance-company" name="insuranceCompany">
-                <option>シマエナガ損害保険株式会社</option>
-                <option>丹頂総合保険株式会社</option>
-                <option>美唄PIPA保険サービス</option>
-              </select>
+              <select id="field-insurance-company" name="insuranceCompany"></select>
             </div>
             <div class="field-row">
               <label for="field-insurance-start">契約期間（開始）</label>
@@ -474,13 +459,7 @@
           <legend><svg class="legend-icon" aria-hidden="true"><use href="#i-user"/></svg>入力した人</legend>
           <div class="field-row">
             <label for="field-editor-dept">入力した人の部署</label>
-            <select id="field-editor-dept" name="editorDept">
-              <option>総務部</option>
-              <option>営業部</option>
-              <option>工事第一課</option>
-              <option>工事第二課</option>
-              <option>運行管理部</option>
-            </select>
+            <select id="field-editor-dept" name="editorDept"></select>
           </div>
           <div class="field-row">
             <label for="field-editor-name">入力した人の名前<span class="req">必須</span></label>
@@ -499,6 +478,71 @@
           <button type="submit" class="btn btn-primary">保存</button>
         </div>
       </form>
+    </section>
+
+    <!-- 設定 -->
+    <section id="view-settings" class="view" hidden>
+      <div class="page-head">
+        <div class="page-title">
+          <span class="page-icon"><svg aria-hidden="true"><use href="#i-gear"/></svg></span>
+          <div>
+            <h1>設定</h1>
+            <p class="view-note">警告の基準や、部署・保険会社の選択肢を、ここでまとめて変えられます。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-grid">
+        <div class="panel settings-panel is-wide" id="settings-alerts">
+          <div class="panel-head"><h2><svg class="panel-icon is-warn" aria-hidden="true"><use href="#i-alert"/></svg>警告の基準</h2></div>
+          <div class="settings-body">
+            <p class="view-note">会社や車種によって適切な基準は違います。整備工場などと相談して決めてください。修理の回数には、重要度「軽微」の修理は数えません。</p>
+            <div class="settings-rows">
+              <p>保険・車検の期限の <input type="number" id="setting-expiry-days" min="1" step="1"> 日前から知らせる</p>
+              <p><input type="number" id="setting-high-cost" min="1" step="1" class="is-wide"> 円以上の修理を「高額」とする</p>
+              <p>直近 <input type="number" id="setting-total-years" min="1" step="1"> 年で、修理が <input type="number" id="setting-total-count" min="1" step="1"> 回以上なら「修理が多い車両（更新を検討）」</p>
+              <p>直近 <input type="number" id="setting-powertrain-years" min="1" step="1"> 年で、エンジン系・ミッション系の修理が <input type="number" id="setting-powertrain-count" min="1" step="1"> 回以上なら「危険信号」</p>
+            </div>
+            <p class="form-error" id="settings-error" hidden></p>
+            <div class="settings-actions">
+              <button type="button" class="btn-link" id="settings-default">初期値に戻す</button>
+              <button type="button" class="btn btn-primary" id="settings-submit">警告の基準を保存する</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel settings-panel" data-master="depts">
+          <div class="panel-head"><h2><svg class="panel-icon" aria-hidden="true"><use href="#i-user"/></svg>部署</h2><span class="count" data-master-count></span></div>
+          <div class="settings-body">
+            <p class="view-note">車の「使用部署」と「入力した人の部署」の選択肢です。名前を変えると、その部署の車もまとめて新しい名前になります。</p>
+            <ul class="master-list" data-master-list></ul>
+            <form class="master-add" data-master-add>
+              <input type="text" placeholder="例：貸切バス部" aria-label="追加する部署の名前">
+              <button type="submit" class="btn btn-secondary">追加</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="panel settings-panel" data-master="insurers">
+          <div class="panel-head"><h2><svg class="panel-icon" aria-hidden="true"><use href="#i-shield"/></svg>保険会社</h2><span class="count" data-master-count></span></div>
+          <div class="settings-body">
+            <p class="view-note">車の「保険会社」の選択肢です。名前を変えると、その保険会社の車もまとめて新しい名前になります。</p>
+            <ul class="master-list" data-master-list></ul>
+            <form class="master-add" data-master-add>
+              <input type="text" placeholder="例：〇〇損害保険株式会社" aria-label="追加する保険会社の名前">
+              <button type="submit" class="btn btn-secondary">追加</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="panel settings-panel is-wide">
+          <div class="panel-head"><h2><svg class="panel-icon" aria-hidden="true"><use href="#i-chart"/></svg>報告グループ</h2></div>
+          <div class="settings-body settings-inline">
+            <p class="view-note">報告先（教育委員会・役所の担当部署・社内の部門など）ごとのグループは、「報告」画面で作成・変更できます。</p>
+            <button type="button" class="btn btn-secondary" data-view="report">報告画面を開く</button>
+          </div>
+        </div>
+      </div>
     </section>
 
   </main>
@@ -562,24 +606,6 @@
     <div class="view-actions">
       <button type="button" class="btn btn-secondary" id="repair-close">キャンセル</button>
       <button type="button" class="btn btn-primary" id="repair-submit">記録する</button>
-    </div>
-  </dialog>
-
-  <!-- 警告の基準の設定 -->
-  <dialog id="settings-dialog" class="issue-alert settings-dialog">
-    <h2>警告の基準を変える</h2>
-    <p class="view-note">会社や車種によって適切な基準は違います。整備工場などと相談して決めてください。修理の回数には、重要度「軽微」の修理は数えません。</p>
-    <div class="settings-rows">
-      <p>保険・車検の期限の <input type="number" id="setting-expiry-days" min="1" step="1"> 日前から知らせる</p>
-      <p><input type="number" id="setting-high-cost" min="1" step="1" class="is-wide"> 円以上の修理を「高額」とする</p>
-      <p>直近 <input type="number" id="setting-total-years" min="1" step="1"> 年で、修理が <input type="number" id="setting-total-count" min="1" step="1"> 回以上なら「修理が多い車両（更新を検討）」</p>
-      <p>直近 <input type="number" id="setting-powertrain-years" min="1" step="1"> 年で、エンジン系・ミッション系の修理が <input type="number" id="setting-powertrain-count" min="1" step="1"> 回以上なら「危険信号」</p>
-    </div>
-    <p class="form-error" id="settings-error" hidden></p>
-    <div class="view-actions">
-      <button type="button" class="btn-link settings-default" id="settings-default">初期値に戻す</button>
-      <button type="button" class="btn btn-secondary" id="settings-close">キャンセル</button>
-      <button type="button" class="btn btn-primary" id="settings-submit">保存する</button>
     </div>
   </dialog>
 

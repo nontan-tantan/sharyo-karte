@@ -32,7 +32,9 @@ with sync_playwright() as p:
     page = browser.new_context(viewport={"width": 1280, "height": 900}, timezone_id="Asia/Tokyo", accept_downloads=True).new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.on("dialog", lambda d: d.accept())
+    # ダイアログは基本「OK」。テストで中身を確かめたいときは dialog_hooks に処理を積む（1回ごとに1つ使う）
+    dialog_hooks = []
+    page.on("dialog", lambda d: dialog_hooks.pop(0)(d) if dialog_hooks else d.accept())
     page.goto(APP)
 
     print("はじめに・サンプルデータ")
@@ -124,14 +126,14 @@ with sync_playwright() as p:
     page.click("#detail-edit")
     page.fill("#field-editor-name", "試験 花子")
     confirms = []
-    page.once("dialog", lambda d: (confirms.append(d.message), d.accept()))
+    dialog_hooks.append(lambda d: (confirms.append(d.message), d.accept()))
     page.click("#vehicle-form button[type=submit]")
     page.wait_for_timeout(300)
     check("修理の多さは、保存のたびには確認しない", not any("修理" in m for m in confirms), " / ".join(confirms))
 
     print("警告の基準の設定")
-    page.click(".main-nav [data-view=dashboard]")
-    page.click("#open-settings")
+    page.click(".header-settings")
+    check("右上の「設定」で設定画面が開く", page.is_visible("#view-settings"))
     page.fill("#setting-total-count", "0")
     page.click("#settings-submit")
     check("0回のような基準は保存しない", page.is_visible("#settings-error"))
@@ -141,12 +143,38 @@ with sync_playwright() as p:
     page.click(".main-nav [data-view=list]")
     page.click("#vehicle-table-body tr:has-text('V-011')")
     check("基準を「4回以上」にすると、3回の車には警告が出ない", "修理が多い車両です" not in page.inner_text("#detail-warning-text"))
-    page.click(".main-nav [data-view=dashboard]")
-    page.click("#open-settings")
+    page.click(".header-settings")
     page.click("#settings-default")
     page.click("#settings-submit")
     page.wait_for_timeout(200)
+    page.click(".main-nav [data-view=dashboard]")
     check("初期値に戻すと、期限のカードの説明も30日に戻る", page.inner_text("#hint-shaken").startswith("30日"))
+
+    print("設定：部署・保険会社の一覧")
+    page.click(".header-settings")
+    depts = "[data-master=depts]"
+    page.fill(f"{depts} [data-master-add] input", "貸切バス部")
+    page.click(f"{depts} [data-master-add] button")
+    check("部署を追加すると、登録画面の選択肢にも出る", "貸切バス部" in page.eval_on_selector_all("#field-dept option", "os => os.map(o => o.value)"))
+    used = page.evaluate("vehiclesUsingMaster('depts', '総務部').length")
+    alerts = []
+    dialog_hooks.clear()  # 前の確認で使われなかった処理を残さない
+    dialog_hooks.append(lambda d: (alerts.append(d.message), d.accept()))
+    page.click(f"{depts} li:has-text('総務部') .is-danger")
+    page.wait_for_timeout(200)
+    check("車が使っている部署は削除できない", alerts and "削除できません" in alerts[0] and "総務部" in page.inner_text(depts), " / ".join(alerts))
+    dialog_hooks.append(lambda d: d.accept("総務課"))
+    page.click(f"{depts} li:has-text('総務部') .btn-link:not(.is-danger)")
+    page.wait_for_timeout(200)
+    renamed = page.evaluate("[vehiclesUsingMaster('depts', '総務課').length, vehiclesUsingMaster('depts', '総務部').length]")
+    check("部署の名前を変えると、その部署の車も新しい名前になる", renamed == [used, 0] and used > 0, f"{renamed} / {used}")
+    dialog_hooks.append(lambda d: d.accept())
+    page.click(f"{depts} li:has-text('貸切バス部') .is-danger")
+    page.wait_for_timeout(200)
+    check("使っていない部署は削除できる", "貸切バス部" not in page.inner_text(depts))
+    dialog_hooks.append(lambda d: d.accept("総務部"))
+    page.click(f"{depts} li:has-text('総務課') .btn-link:not(.is-danger)")
+    page.wait_for_timeout(200)
 
     print("整備・修理")
     page.click(".main-nav [data-view=list]")
