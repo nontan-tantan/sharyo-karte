@@ -500,6 +500,9 @@ td.col-shaken .item-badge{ margin-left:6px; padding:2px 8px; font-size:11px; }
 
   .view-actions{ flex-wrap:wrap; }
   .view-actions .btn{ flex:1 1 auto; justify-content:center; }
+  /* 入力画面・確認画面：いちばん押したい「保存」などを一番上に横いっぱいで置き、キャンセルは一番下に */
+  #vehicle-form .view-actions, .issue-alert .view-actions{ flex-direction:column-reverse; align-items:stretch; }
+  #vehicle-form .view-actions .btn, .issue-alert .view-actions .btn{ width:100%; }
   .detail-cancel-link{ flex:1 1 100%; margin:4px 0 0; text-align:right; }
 }
 
