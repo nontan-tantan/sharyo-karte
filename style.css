@@ -344,6 +344,8 @@ td.col-shaken .item-badge{ margin-left:6px; padding:2px 8px; font-size:11px; }
 #cost-table{ padding:12px 0 8px; }
 .cost-note{ margin:4px 0 0; }
 .report-table tr.is-retired td{ color:var(--warning); font-weight:600; }
+/* 費用の表は折り返さない（狭い画面では横にスクロール） */
+.cost-panel .report-table td, #cost-table .report-table td{ white-space:nowrap; }
 @media (max-width: 640px){ .cost-panel .panel-head{ flex-wrap:wrap; } .cost-panel-tools{ width:100%; } .cost-panel-tools select{ flex:1; } }
 .btn-danger-outline{ background:var(--surface); color:var(--danger); border:1px solid var(--danger); white-space:nowrap; }
 .btn-danger-outline:hover{ background:var(--danger-soft); }
