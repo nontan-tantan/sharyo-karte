@@ -239,6 +239,18 @@
         <button type="button" class="btn btn-secondary btn-small" id="report-csv-detail">明細をCSVで書き出す</button>
       </div>
       <div id="report-body"></div>
+
+      <div class="panel cost-panel">
+        <div class="panel-head">
+          <h2>1台ごとの年間の車両費</h2>
+          <div class="cost-panel-tools">
+            <select id="cost-year" aria-label="年度"></select>
+            <button type="button" class="btn btn-secondary btn-small" id="cost-csv">CSVで書き出す</button>
+          </div>
+        </div>
+        <p class="view-note cost-panel-note">自動車税・保険料・修理費・定期点検費を、車ごとに足しました。費用の多い順に並んでいます。替えどきや、払いすぎの確認に使えます。<strong>オレンジ色の行は売却済・廃車の車</strong>です（保険料がかかっていたら、解約を確認してください）。年度は4月〜翌年3月、保険料は今の契約の年額で数えています。</p>
+        <div id="cost-body"></div>
+      </div>
     </section>
 
     <!-- 車両詳細（車両カルテ） -->
@@ -278,6 +290,7 @@
           <button type="button" class="tab-button" role="tab" data-tab="insurance"><svg class="tab-icon" aria-hidden="true"><use href="#i-shield"/></svg>保険</button>
           <button type="button" class="tab-button" role="tab" data-tab="repairs"><svg class="tab-icon" aria-hidden="true"><use href="#i-wrench"/></svg>整備・修理</button>
           <button type="button" class="tab-button" role="tab" data-tab="tax"><svg class="tab-icon" aria-hidden="true"><use href="#i-check"/></svg>自動車税</button>
+          <button type="button" class="tab-button" role="tab" data-tab="cost"><svg class="tab-icon" aria-hidden="true"><use href="#i-chart"/></svg>年間の費用</button>
           <button type="button" class="tab-button" role="tab" data-tab="mileage"><svg class="tab-icon" aria-hidden="true"><use href="#i-chart"/></svg>走行距離</button>
           <button type="button" class="tab-button" role="tab" data-tab="history"><svg class="tab-icon" aria-hidden="true"><use href="#i-clock"/></svg>変更履歴</button>
         </div>
@@ -303,6 +316,11 @@
             <button type="button" class="btn btn-primary btn-small" data-record-add="tax">＋ 納付を記録する</button>
           </div>
           <ul class="repair-list" id="tax-list"></ul>
+        </div>
+        <div class="tab-panel" id="panel-cost" role="tabpanel" hidden>
+          <div class="repair-summary" id="cost-summary"></div>
+          <div id="cost-table"></div>
+          <p class="field-hint cost-note">年度は4月〜翌年3月です。保険料は、その年度に契約期間がかかっていれば、今の契約の年額で数えています。修理費・定期点検費は「整備・修理」、自動車税は「自動車税」タブの記録から計算しています。</p>
         </div>
         <div class="tab-panel" id="panel-mileage" role="tabpanel" hidden>
           <div class="repair-head">
@@ -586,6 +604,18 @@
           <div class="settings-body">
             <label class="settings-check"><input type="checkbox" id="setting-show-about"> 「車両カルテは、こんな場面で使います」の説明を表示する（ダッシュボードの一番下）</label>
             <p class="field-hint">毎日使う方は、外しておくと画面がすっきりします。車両がまだ1台もないときは、この設定に関係なく一番上に表示します。設定はこのブラウザだけに保存されるので、初めて別のパソコンやスマホで開く人には表示されます。</p>
+          </div>
+        </div>
+
+        <div class="panel settings-panel is-wide">
+          <div class="panel-head"><h2><svg class="panel-icon" aria-hidden="true"><use href="#i-shield"/></svg>データのバックアップ</h2></div>
+          <div class="settings-body">
+            <p class="view-note">データは、今使っているブラウザの中だけに保存されています。ブラウザの履歴を消したり、パソコンを替えたりすると消えてしまうので、ときどきバックアップを保存してください。保存したファイルから、いつでも元に戻せます（別のパソコンへの引っ越しにも使えます）。</p>
+            <div class="settings-actions">
+              <button type="button" class="btn btn-primary" id="backup-save">バックアップを保存</button>
+              <label class="btn btn-secondary backup-restore-label">バックアップから戻す<input type="file" id="backup-file" accept=".json,application/json" hidden></label>
+            </div>
+            <p class="field-hint" id="backup-last"></p>
           </div>
         </div>
 

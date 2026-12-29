@@ -490,10 +490,78 @@ function mergeVehicles(keepId, removeId, historyEntry) {
   saveVehicles(vehicles.filter((v) => v.id !== removeId).map((v) => (v.id === keepId ? keep : v)));
 }
 
-// このアプリが保存しているデータを全部消す（同じサイトのほかのページのデータは消さない）
+// このアプリが保存しているデータの名前（同じサイトのほかのページのデータには触らない）
+function appStorageKeys() {
+  return [STORAGE_KEY, ID_COUNTER_KEY, REPORT_GROUPS_KEY, SETTINGS_KEY, MASTERS_KEY, ISSUE_ALERT_KEY, DRAFT_KEY];
+}
+
+// このアプリが保存しているデータを全部消す
 function clearAllAppData() {
-  [STORAGE_KEY, ID_COUNTER_KEY, REPORT_GROUPS_KEY, SETTINGS_KEY, MASTERS_KEY, ISSUE_ALERT_KEY, DRAFT_KEY].forEach((key) => localStorage.removeItem(key));
+  appStorageKeys().forEach((key) => localStorage.removeItem(key));
   sessionStorage.removeItem("lastEditor");
+}
+
+// バックアップ：このアプリのデータを1つのファイル（JSON）にまとめる
+const BACKUP_APP_NAME = "sharyo-karte";
+
+function buildBackup() {
+  const data = {};
+  appStorageKeys().forEach((key) => {
+    const raw = localStorage.getItem(key);
+    if (raw !== null) data[key] = raw;
+  });
+  return { app: BACKUP_APP_NAME, version: 1, exportedAt: new Date().toISOString(), vehicleCount: getVehicles().length, data };
+}
+
+// バックアップのファイルを確かめる。問題があれば { problem }、なければ { backup, vehicleCount }
+function checkBackup(text) {
+  let backup;
+  try {
+    backup = JSON.parse(text);
+  } catch (e) {
+    return { problem: "ファイルを読めませんでした。車両カルテで保存したバックアップのファイル（.json）を選んでください。" };
+  }
+  if (!backup || backup.app !== BACKUP_APP_NAME || typeof backup.data !== "object" || backup.data === null) {
+    return { problem: "車両カルテのバックアップではないようです。設定画面の「バックアップを保存」で作ったファイルを選んでください。" };
+  }
+  const keys = appStorageKeys();
+  for (const [key, raw] of Object.entries(backup.data)) {
+    if (!keys.includes(key) || typeof raw !== "string") return { problem: "バックアップの中身に、車両カルテのものではないデータが入っています。" };
+    try {
+      JSON.parse(raw);
+    } catch (e) {
+      if (key !== ISSUE_ALERT_KEY) return { problem: "バックアップの中身が壊れているようです。" };
+    }
+  }
+  const vehicles = backup.data[STORAGE_KEY] ? JSON.parse(backup.data[STORAGE_KEY]) : [];
+  if (!Array.isArray(vehicles)) return { problem: "バックアップの中身が壊れているようです。" };
+  return { backup, vehicleCount: vehicles.length };
+}
+
+// バックアップから戻す：今のデータを、バックアップの中身に置き換える
+function restoreBackup(backup) {
+  appStorageKeys().forEach((key) => localStorage.removeItem(key));
+  Object.entries(backup.data).forEach(([key, raw]) => localStorage.setItem(key, raw));
+}
+
+// 年間の車両費：年度（4月〜翌年3月）ごとに、自動車税・保険料・修理費・定期点検費を足す
+// 保険料は、その年度に契約期間がかかっていれば、今の契約の年額で数える（契約ごとの支払い記録は持っていないため）
+function vehicleAnnualCost(vehicle, fy) {
+  const from = `${fy}-04-01`;
+  const to = `${fy + 1}-03-31`;
+  const inYear = (date) => date && date >= from && date <= to;
+  const sum = (items, get) => items.reduce((total, item) => total + (Number(get(item)) || 0), 0);
+  const tax = sum((vehicle.taxPayments || []).filter((p) => Number(p.fiscalYear) === fy), (p) => p.amount);
+  const ins = vehicle.insurance || {};
+  const period = ins.period || {};
+  const insuranceCovers = ins.active && (!period.start || period.start <= to) && (!period.end || period.end >= from);
+  const premium = insuranceCovers && ins.premium !== "" && ins.premium != null
+    ? Number(ins.premium) * (ins.premiumCycle === "月払い" ? 12 : 1)
+    : 0;
+  const repairs = (vehicle.repairs || []).filter((r) => inYear(r.date));
+  const repair = sum(repairs.filter((r) => !isInspection(r)), (r) => r.cost);
+  const inspection = sum(repairs.filter(isInspection), (r) => r.cost);
+  return { fy, tax, insurance: premium, repair, inspection, total: tax + premium + repair + inspection };
 }
 
 // 1日1回の要確認アラート：最後に表示した日付を記録する

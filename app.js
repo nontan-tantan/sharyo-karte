@@ -901,6 +901,7 @@ function renderVehicleDetail() {
   renderRepairs(vehicle);
   renderRecords("tax", vehicle);
   renderRecords("mileage", vehicle);
+  renderVehicleCost(vehicle);
 
   showDetailTab("basic");
 }
@@ -1455,6 +1456,97 @@ function deleteRecord(typeName, record) {
   showToast(`${type.name}の記録を削除しました。`);
 }
 
+// 年間の費用タブ：今年度と、その前の2年度
+function costYears() {
+  const fy = taxFiscalYear(todayString());
+  return [fy, fy - 1, fy - 2];
+}
+
+const COST_ROWS = [["自動車税", "tax"], ["保険料", "insurance"], ["修理費", "repair"], ["定期点検費", "inspection"]];
+
+function renderVehicleCost(vehicle) {
+  const years = costYears();
+  const costs = years.map((fy) => vehicleAnnualCost(vehicle, fy));
+  const summary = document.getElementById("cost-summary");
+  summary.innerHTML = "";
+  const main = document.createElement("p");
+  main.className = "repair-summary-main";
+  main.textContent = `${years[0]}年度の車両費：${formatYen(costs[0].total)}　（${years[1]}年度：${formatYen(costs[1].total)}）`;
+  summary.appendChild(main);
+  const box = document.getElementById("cost-table");
+  box.innerHTML = "";
+  box.appendChild(reportTable(
+    ["", ...years.map((fy) => `${fy}年度`)],
+    COST_ROWS.map(([label, key]) => [label, ...costs.map((c) => c[key])]),
+    ["合計", ...costs.map((c) => c.total)]
+  ));
+}
+
+// 報告画面：1台ごとの年間の車両費（費用の多い順）
+function costRanking(fy) {
+  return getVehicles()
+    .filter((v) => !isCancelled(v))
+    .map((vehicle) => ({ vehicle, cost: vehicleAnnualCost(vehicle, fy) }))
+    .filter(({ vehicle, cost }) => cost.total > 0 || !isRetired(vehicle))
+    .sort((a, b) => b.cost.total - a.cost.total || a.vehicle.id.localeCompare(b.vehicle.id, "ja", { numeric: true }));
+}
+
+function renderCostPanel() {
+  const select = document.getElementById("cost-year");
+  const current = select.value;
+  select.innerHTML = "";
+  costYears().forEach((fy) => {
+    const option = document.createElement("option");
+    option.value = String(fy);
+    option.textContent = `${fy}年度（${fy}年4月〜${fy + 1}年3月）`;
+    select.appendChild(option);
+  });
+  if (costYears().map(String).includes(current)) select.value = current;
+  const fy = Number(select.value);
+  const rows = costRanking(fy);
+  const body = document.getElementById("cost-body");
+  body.innerHTML = "";
+  if (!rows.length) {
+    const empty = document.createElement("p");
+    empty.className = "item-empty";
+    empty.textContent = "車両がまだ登録されていません。";
+    body.appendChild(empty);
+    return;
+  }
+  const total = (key) => rows.reduce((t, r) => t + r.cost[key], 0);
+  const table = reportTable(
+    ["車両ID", "車種", "ナンバー", "稼働状態", "自動車税", "保険料", "修理費", "定期点検費", "合計（円）"],
+    rows.map(({ vehicle, cost }) => [vehicle.id, vehicle.model, vehicle.plate, vehicle.status, cost.tax, cost.insurance, cost.repair, cost.inspection, cost.total]),
+    ["合計", `${rows.length}台`, "", "", total("tax"), total("insurance"), total("repair"), total("inspection"), total("total")]
+  );
+  // 売却済・廃車なのに費用がかかっている車は、薄くせずに目立たせたいので行に印を付ける
+  table.querySelectorAll("tbody tr").forEach((tr, i) => {
+    const row = rows[i];
+    if (row && isRetired(row.vehicle)) tr.classList.add("is-retired");
+    if (row) {
+      tr.style.cursor = "pointer";
+      tr.addEventListener("click", () => openVehicleDetail(row.vehicle.id));
+    }
+  });
+  body.appendChild(table);
+}
+
+document.getElementById("cost-year").addEventListener("change", renderCostPanel);
+document.getElementById("cost-csv").addEventListener("click", () => {
+  const fy = Number(document.getElementById("cost-year").value);
+  const rows = costRanking(fy);
+  const csv = [
+    ["年度", `${fy}年度（${fy}年4月〜${fy + 1}年3月）`],
+    ["作成日", todayString().replace(/-/g, "/")],
+    ["注記", "保険料は、その年度に契約期間がかかっていれば、今の契約の年額で数えています"],
+    [],
+    ["車両ID", "これまでの管理番号", "車種", "ナンバー", "使用部署", "稼働状態", "自動車税（円）", "保険料（円）", "修理費（円）", "定期点検費（円）", "合計（円）"],
+    ...rows.map(({ vehicle, cost }) => [vehicle.id, vehicle.legacyNumber || "", vehicle.model, vehicle.plate, vehicle.dept, vehicle.status, cost.tax, cost.insurance, cost.repair, cost.inspection, cost.total]),
+  ];
+  downloadText(`車両カルテ_年間の車両費_${fy}年度.csv`, toCsv(csv));
+  showToast(`${rows.length}台分の年間の車両費を書き出しました。`);
+});
+
 function renderHistory(history) {
   document.getElementById("history-count").textContent = `全${history.length}件`;
   const list = document.getElementById("history-list");
@@ -1744,6 +1836,7 @@ document.querySelectorAll("[data-view]").forEach((el) => {
 
     if (target === "report") {
       renderReportView();
+      renderCostPanel();
     }
 
     if (target === "settings") {
@@ -2961,6 +3054,43 @@ document.getElementById("setting-show-about").addEventListener("change", (event)
   showToast(event.target.checked ? "ダッシュボードに説明を表示します。" : "ダッシュボードの説明を表示しないようにしました。");
 });
 
+// バックアップ：保存した日時は、このブラウザに覚えておく（設定の一部として）
+document.getElementById("backup-save").addEventListener("click", () => {
+  const backup = buildBackup();
+  const stamp = todayString();
+  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `車両カルテ_バックアップ_${stamp}.json`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+  saveSettings({ ...getSettings(), lastBackupAt: `${stamp} ${nowTimeString()}` });
+  renderBackupInfo();
+  showToast(`車両${backup.vehicleCount}台分のバックアップを保存しました。`);
+});
+
+document.getElementById("backup-file").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+  const result = checkBackup(await file.text());
+  if (result.problem) {
+    window.alert(result.problem);
+    return;
+  }
+  const when = result.backup.exportedAt ? new Date(result.backup.exportedAt).toLocaleString("ja-JP") : "不明";
+  const ok = window.confirm(`このバックアップ（${when}に保存、車両${result.vehicleCount}台）で、今のデータ（車両${getVehicles().length}台）を置き換えます。\n今のデータは消えます。残したい場合は、先に「バックアップを保存」をしてください。\n\n戻しますか？`);
+  if (!ok) return;
+  restoreBackup(result.backup);
+  window.alert(`バックアップから戻しました（車両${result.vehicleCount}台）。画面を読み込み直します。`);
+  window.location.reload();
+});
+
+function renderBackupInfo() {
+  const last = getSettings().lastBackupAt;
+  document.getElementById("backup-last").textContent = last ? `最後にバックアップを保存した日時（このブラウザ）：${last}` : "このブラウザでは、まだバックアップを保存していません。";
+}
+
 document.getElementById("reset-data").addEventListener("click", () => {
   const count = getVehicles().length;
   if (!window.confirm(`このブラウザに保存されている車両${count}台と、記録・報告グループ・設定をすべて消して、最初の状態に戻します。
@@ -2971,6 +3101,7 @@ document.getElementById("reset-data").addEventListener("click", () => {
 });
 
 function renderSettingsView() {
+  renderBackupInfo();
   fillSettingsForm(getSettings());
   document.getElementById("setting-show-about").checked = getSettings().showAbout;
   document.getElementById("settings-error").hidden = true;
