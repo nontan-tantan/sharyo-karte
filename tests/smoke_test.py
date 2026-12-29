@@ -114,6 +114,9 @@ with sync_playwright() as p:
     page.click("#detail-edit")
     check("編集画面で期限切れの欄に色が付く", page.is_visible("#form-notices"))
     page.fill("#field-shaken", "2029-01-01")
+    check("車検だけ直して自賠責が古いままだと、自賠責の注意が残る", page.evaluate("getVehicleIssues({ ...getVehicles()[0], status: '稼働中', shakenExpiresAt: '2029-01-01', jibaisekiExpiresAt: '2027-01-26' }).some((i) => i.type === 'jibaiseki')"))
+    page.click("#jibaiseki-from-shaken")
+    check("「車検満了日の1か月後にする」で自賠責の期限が入る", page.input_value("#field-jibaiseki") == "2029-02-01", page.input_value("#field-jibaiseki"))
     page.click("#vehicle-form button[type=submit]")
     page.wait_for_timeout(300)
     check("更新すると警告が消える", not page.is_visible("#detail-warning"))
@@ -415,6 +418,11 @@ with sync_playwright() as p:
     page.set_viewport_size({"width": 390, "height": 844})
     page.click(".main-nav [data-view=list]")
     check("一覧が横にはみ出さない", not page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+
+    print("自賠責・初度登録年月")
+    check("自賠責が車検より前に切れる車を知らせる", "自賠責保険が車検満了日より前に切れます" in " ".join(page.evaluate("getVehicleIssues(getVehicles().find((v) => v.id === 'V-002')).map((i) => i.title)")))
+    check("車の年数を出す", page.evaluate("vehicleAge('2020-03', '2026-12-29')") == "6年9か月" and page.evaluate("vehicleAge('2026-10', '2026-12-29')") == "2か月")
+    check("初度登録年月は和暦も読める", page.evaluate("[normalizeImportMonth('令和3年5月'), normalizeImportMonth('2021/5'), normalizeImportMonth('R3.5'), normalizeImportMonth('13月')]") == ["2021-05", "2021-05", "2021-05", None])
 
     print("年間の車両費")
     page.click(".main-nav [data-view=report]")

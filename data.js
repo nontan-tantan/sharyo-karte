@@ -439,6 +439,27 @@ function repairAlertIssues(vehicle) {
   return issues;
 }
 
+// 車の年数：初度登録年月（YYYY-MM）から今日まで。「6年3か月」の形。分からなければ ""
+function vehicleAge(firstRegistration, today = localDateString()) {
+  if (!/^\d{4}-\d{2}$/.test(firstRegistration || "")) return "";
+  const [y, m] = firstRegistration.split("-").map(Number);
+  const [ty, tm] = today.split("-").map(Number);
+  const months = (ty - y) * 12 + (tm - m);
+  if (months < 0) return "";
+  const years = Math.floor(months / 12);
+  const rest = months % 12;
+  return years ? `${years}年${rest ? `${rest}か月` : ""}` : `${rest}か月`;
+}
+
+// 年数（数字）：並べ替えやCSV用。分からなければ null
+function vehicleAgeYears(firstRegistration, today = localDateString()) {
+  if (!/^\d{4}-\d{2}$/.test(firstRegistration || "")) return null;
+  const [y, m] = firstRegistration.split("-").map(Number);
+  const [ty, tm] = today.split("-").map(Number);
+  const months = (ty - y) * 12 + (tm - m);
+  return months < 0 ? null : Math.round((months / 12) * 10) / 10;
+}
+
 // 整合性チェック：要確認の内容を配列で返す（問題なければ空配列）
 function getVehicleIssues(vehicle, vehicles = getVehicles()) {
   const issues = [];
@@ -458,6 +479,14 @@ function getVehicleIssues(vehicle, vehicles = getVehicles()) {
       detail: `同じナンバー「${vehicle.plate}」の車両が、${other.dept}の「${other.id}」としても登録されています。`,
     });
   });
+  // 自賠責が車検満了日より前に切れる：切れた日から公道を走れず、車検も受けられない
+  if (!isRetired(vehicle) && vehicle.jibaisekiExpiresAt && vehicle.shakenExpiresAt && vehicle.jibaisekiExpiresAt < vehicle.shakenExpiresAt) {
+    issues.push({
+      type: "jibaiseki",
+      title: "自賠責保険が車検満了日より前に切れます",
+      detail: `自賠責保険の期限（${vehicle.jibaisekiExpiresAt.replace(/-/g, "/")}）が、車検満了日（${vehicle.shakenExpiresAt.replace(/-/g, "/")}）より前です。自賠責が切れると公道を走れないので、期限と、加入しているかを確認してください。`,
+    });
+  }
   issues.push(...repairAlertIssues(vehicle));
   issues.push(...taxIssues(vehicle));
   return issues;

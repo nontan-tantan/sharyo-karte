@@ -271,6 +271,14 @@ const SAMPLE_TAX = {
   11: [0, 25500], 12: [0, 66500], 13: [0, 16000], 14: [0, 33000], 15: [0, 16000],
 };
 
+// 中古で入れた車（並び順 → 入れた時点での年数）
+const SAMPLE_USED = { 9: 4, 13: 3 };
+
+function addDaysTo(dateString, days) {
+  const [y, m, d] = dateString.split("-").map(Number);
+  return localDateString(new Date(y, m - 1, d + days));
+}
+
 function buildSampleTax(index, vehicle) {
   const spec = SAMPLE_TAX[index];
   if (!spec) return [];
@@ -336,6 +344,14 @@ function addSampleVehicles() {
       vehicle.repairs = [...vehicle.repairs, ...days.map((d) => sampleInspection(d, months))];
     }
     vehicle.taxPayments = buildSampleTax(index, vehicle);
+    // 自賠責：車検満了日の1か月後まで。2番（日産 NV350キャラバン）だけ車検より前に切れる例にする
+    if (!isRetired(vehicle) && vehicle.shakenExpiresAt) {
+      vehicle.jibaisekiExpiresAt = index === 1 ? addDaysTo(vehicle.shakenExpiresAt, -10) : addMonths(vehicle.shakenExpiresAt, 1);
+    }
+    // 初度登録年月：購入日（リースは開始日）の年月。中古で入れた車は、それより前
+    const since = vehicle.purchaseDate || (vehicle.lease && vehicle.lease.start) || "";
+    vehicle.condition = SAMPLE_USED[index] ? "中古" : since ? "新車" : "";
+    if (since) vehicle.firstRegistration = SAMPLE_USED[index] ? `${Number(since.slice(0, 4)) - SAMPLE_USED[index]}${since.slice(4, 7)}` : since.slice(0, 7);
     vehicle.mileageLogs = buildSampleMileage(index);
     vehicle.reportGroups = (SAMPLE_GROUP_MEMBERS[index] || []).map((key) => groupIds[key]);
     vehicle.formerIds = [];

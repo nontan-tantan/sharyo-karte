@@ -10,7 +10,10 @@ const IMPORT_COLUMNS = [
   { key: "usage", label: "用途", example: "資材運搬" },
   { key: "status", label: "稼働状態", example: "稼働中", note: "空欄なら稼働中" },
   { key: "shakenExpiresAt", label: "車検満了日", example: "2027/3/31" },
+  { key: "jibaisekiExpiresAt", label: "自賠責保険の期限", example: "2027/4/30" },
   { key: "inspectionMonths", label: "定期点検の間隔（か月）", example: "", note: "3／6／12（空欄なら管理しない）" },
+  { key: "firstRegistration", label: "初度登録年月", example: "2021/5", note: "車検証の初度登録年月（令和3年5月なども可）" },
+  { key: "condition", label: "新車／中古", example: "新車", note: "新車／中古（空欄なら分からない）" },
   { key: "ownership", label: "所有／リース", example: "所有", note: "空欄なら所有" },
   { key: "purchaseDate", label: "購入日", example: "2022/4/1" },
   { key: "leaseStart", label: "リース開始日", example: "" },
@@ -121,6 +124,27 @@ function normalizeImportDate(value) {
   return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
+// 年月を YYYY-MM にそろえる。読めなければ null（2021/5、2021-05、2021年5月、令和3年5月、R3.5）
+function normalizeImportMonth(value) {
+  const text = normalizeText(value).toUpperCase().replace(/月$/, "");
+  if (!text) return "";
+  let y, m;
+  const western = /^(\d{4})[\/\-.年](\d{1,2})$/.exec(text);
+  const japanese = /^(令和|平成|R|H)\s?(元|\d{1,2})[\/\-.年](\d{1,2})$/.exec(text);
+  if (western) {
+    [y, m] = western.slice(1).map(Number);
+  } else if (japanese) {
+    y = ERA_BASE_YEARS[japanese[1]] + (japanese[2] === "元" ? 1 : Number(japanese[2]));
+    m = Number(japanese[3]);
+  } else {
+    // 日付まで書いてあれば、年月だけ使う
+    const day = normalizeImportDate(value);
+    return day ? day.slice(0, 7) : null;
+  }
+  if (m < 1 || m > 12) return null;
+  return `${y}-${String(m).padStart(2, "0")}`;
+}
+
 // CSVの中身をチェックし、取り込める車両とエラー・注意のある行に分ける
 // options: { depts, companies } … 選択式の項目で使える値
 function checkImportRows(text, options) {
@@ -187,6 +211,13 @@ function checkImportRows(text, options) {
       status,
       shakenExpiresAt: date("shakenExpiresAt", "車検満了日"),
       inspectionMonths: get("inspectionMonths").replace(/か月|ヶ月|ヵ月|カ月/, ""),
+      jibaisekiExpiresAt: date("jibaisekiExpiresAt", "自賠責保険の期限"),
+      firstRegistration: (() => {
+        const ym = normalizeImportMonth(get("firstRegistration"));
+        if (ym === null) problems.push(`初度登録年月「${get("firstRegistration")}」を読めません（例：2021/5、令和3年5月）`);
+        return ym || "";
+      })(),
+      condition: get("condition"),
       ownership,
       purchaseDate: isLease ? "" : date("purchaseDate", "購入日"),
       lease: {
@@ -216,6 +247,7 @@ function checkImportRows(text, options) {
     };
 
     // 登録フォームと同じ必須チェック・日付の前後チェック
+    if (vehicle.condition && !["新車", "中古"].includes(vehicle.condition)) problems.push(`新車／中古「${vehicle.condition}」は使えません（新車／中古）`);
     if (vehicle.inspectionMonths && !INSPECTION_INTERVALS.includes(vehicle.inspectionMonths)) problems.push(`定期点検の間隔「${get("inspectionMonths")}」は使えません（3／6／12）`);
     if (!vehicle.model) problems.push("車種が空欄です");
     if (!vehicle.plate) problems.push("ナンバーが空欄です");
@@ -376,6 +408,13 @@ function checkUpdateRows(text, options) {
     if (has("usage")) v.usage = value("usage");
     if (has("status")) v.status = oneOf("status", "稼働状態", ["稼働中", "休止中", "売却済", "廃車"]);
     if (has("shakenExpiresAt")) v.shakenExpiresAt = date("shakenExpiresAt", "車検満了日");
+    if (has("jibaisekiExpiresAt")) v.jibaisekiExpiresAt = date("jibaisekiExpiresAt", "自賠責保険の期限");
+    if (has("firstRegistration")) {
+      const ym = normalizeImportMonth(value("firstRegistration"));
+      if (ym === null) problems.push(`初度登録年月「${value("firstRegistration")}」を読めません（例：2021/5、令和3年5月）`);
+      else v.firstRegistration = ym;
+    }
+    if (has("condition")) v.condition = oneOf("condition", "新車／中古", ["新車", "中古"]);
     if (has("inspectionMonths")) {
       const months = value("inspectionMonths").replace(/か月|ヶ月|ヵ月|カ月/, "");
       if (months === "なし" || months === "0") v.inspectionMonths = "";

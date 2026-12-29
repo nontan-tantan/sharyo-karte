@@ -114,7 +114,7 @@
 
       <div class="panels">
         <div class="panel">
-          <div class="panel-head"><h2><svg class="panel-icon" aria-hidden="true"><use href="#i-shield"/></svg>保険期限が近い／超過している車両</h2><span class="count" id="insurance-count"></span></div>
+          <div class="panel-head"><h2><svg class="panel-icon" aria-hidden="true"><use href="#i-shield"/></svg>保険（任意保険・自賠責）の期限が近い／超過している車両</h2><span class="count" id="insurance-count"></span></div>
           <ul class="item-list" id="insurance-list"></ul>
         </div>
         <div class="panel">
@@ -434,6 +434,18 @@
             </div>
           </div>
           <div class="field-row">
+            <label for="field-jibaiseki">自賠責保険の期限</label>
+            <div>
+              <input type="date" id="field-jibaiseki" name="jibaisekiExpiresAt">
+              <div class="date-shortcuts">
+                <button type="button" class="date-shortcut" id="jibaiseki-from-shaken">車検満了日の1か月後にする</button>
+                <button type="button" class="date-shortcut" data-shift-target="field-jibaiseki" data-shift-years="2">＋2年</button>
+                <button type="button" class="date-shortcut" data-shift-target="field-jibaiseki" data-shift-years="1">＋1年</button>
+              </div>
+              <p class="field-hint">強制加入の保険です。車検のときに、次の車検満了日より少し先まで（25か月・13か月など）入るのがふつうです。車検満了日より前に切れると知らせます。</p>
+            </div>
+          </div>
+          <div class="field-row">
             <label for="field-inspection">定期点検の間隔</label>
             <div>
               <select id="field-inspection" name="inspectionMonths">
@@ -456,6 +468,21 @@
 
         <fieldset>
           <legend><svg class="legend-icon" aria-hidden="true"><use href="#i-car"/></svg>所有／リース</legend>
+          <div class="field-row">
+            <label for="field-first-registration">初度登録年月</label>
+            <div>
+              <input type="month" id="field-first-registration" name="firstRegistration">
+              <p class="field-hint">車検証の「初度登録年月」です。車の年数が分かり、替えどきの目安になります。</p>
+            </div>
+          </div>
+          <div class="field-row">
+            <label for="field-condition">新車／中古</label>
+            <select id="field-condition" name="condition">
+              <option value="">分からない</option>
+              <option>新車</option>
+              <option>中古</option>
+            </select>
+          </div>
           <div class="field-row">
             <label>所有かリースか</label>
             <div class="radio-group">

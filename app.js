@@ -51,6 +51,9 @@ function vehicleFieldDefinitions(after) {
     ["売却金額", (v) => dis(v).amount, formatYen, (v) => v.status === "売却済"],
     ["売却・廃車の理由・メモ", (v) => dis(v).note, null, isRetired],
     ["車検満了日", (v) => v.shakenExpiresAt, formatDate],
+    ["自賠責保険の期限", (v) => v.jibaisekiExpiresAt, formatDate],
+    ["初度登録年月", (v) => v.firstRegistration, formatMonth],
+    ["新車／中古", (v) => v.condition, (v) => v || "分からない"],
     ["定期点検の間隔", (v) => (v.inspectionMonths ? `${v.inspectionMonths}か月ごと` : ""), (v) => v || "管理しない"],
     ["所有かリースか", (v) => v.ownership],
     ["購入日", (v) => v.purchaseDate, formatDate, (v) => v.ownership !== "リース"],
@@ -242,6 +245,9 @@ function fillForm(vehicle) {
   document.getElementById("field-status").value = vehicle.status || "稼働中";
   document.getElementById("field-shaken").value = vehicle.shakenExpiresAt || "";
   document.getElementById("field-inspection").value = vehicle.inspectionMonths || "";
+  document.getElementById("field-jibaiseki").value = vehicle.jibaisekiExpiresAt || "";
+  document.getElementById("field-first-registration").value = vehicle.firstRegistration || "";
+  document.getElementById("field-condition").value = vehicle.condition || "";
 
   const disposal = vehicle.disposal || {};
   document.getElementById("field-disposal-date").value = disposal.date || "";
@@ -563,6 +569,16 @@ document.querySelectorAll("[data-shift-target]").forEach((button) => {
   });
 });
 
+// 自賠責：車検満了日の1か月後（車検のときに、次の満了日より少し先まで入るため）
+document.getElementById("jibaiseki-from-shaken").addEventListener("click", () => {
+  const shaken = document.getElementById("field-shaken").value;
+  if (!shaken) {
+    showToast("先に車検満了日を入力してください。");
+    return;
+  }
+  setDateValue(document.getElementById("field-jibaiseki"), addMonths(shaken, 1));
+});
+
 // 保険の1年更新：開始を今の終了日に、終了をその1年後に（終了日が空欄なら今日から1年）
 document.getElementById("insurance-renew").addEventListener("click", () => {
   const start = document.getElementById("field-insurance-start");
@@ -613,6 +629,9 @@ document.getElementById("vehicle-form").addEventListener("submit", async (event)
     status: document.getElementById("field-status").value,
     shakenExpiresAt: document.getElementById("field-shaken").value,
     inspectionMonths: document.getElementById("field-inspection").value,
+    jibaisekiExpiresAt: document.getElementById("field-jibaiseki").value,
+    firstRegistration: document.getElementById("field-first-registration").value,
+    condition: document.getElementById("field-condition").value,
     ownership: isLease ? "リース" : "所有",
     purchaseDate: isLease ? "" : document.getElementById("field-purchase-date").value,
     lease: {
@@ -741,6 +760,12 @@ function formatDate(dateString) {
   if (!dateString) return "未入力";
   const [y, m, d] = dateString.split("-").map(Number);
   return `${y}年${m}月${d}日`;
+}
+
+function formatMonth(ym) {
+  if (!ym) return "未入力";
+  const [y, m] = ym.split("-").map(Number);
+  return `${y}年${m}月`;
 }
 
 function formatPeriod(start, end) {
@@ -875,14 +900,18 @@ function renderVehicleDetail() {
     ["稼働状態", vehicle.status],
     ...disposalRows(vehicle),
     ["車検満了日", formatDate(vehicle.shakenExpiresAt)],
+    ["自賠責保険の期限", formatDate(vehicle.jibaisekiExpiresAt)],
   ]);
 
   const lease = vehicle.lease || {};
-  fillFieldGrid(document.getElementById("detail-own"),
-    vehicle.ownership === "リース"
+  const age = vehicleAge(vehicle.firstRegistration);
+  fillFieldGrid(document.getElementById("detail-own"), [
+    ["初度登録年月", vehicle.firstRegistration ? `${formatMonth(vehicle.firstRegistration)}${age ? `（${age}）` : ""}` : "未入力"],
+    ["新車／中古", vehicle.condition || "分からない"],
+    ...(vehicle.ownership === "リース"
       ? [["所有かリースか", "リース"], ["契約期間", formatPeriod(lease.start, lease.end)]]
-      : [["所有かリースか", "所有"], ["購入日", formatDate(vehicle.purchaseDate)]]
-  );
+      : [["所有かリースか", "所有"], ["購入日", formatDate(vehicle.purchaseDate)]]),
+  ]);
 
   const insurance = vehicle.insurance || {};
   const period = insurance.period || {};
@@ -1515,9 +1544,9 @@ function renderCostPanel() {
   }
   const total = (key) => rows.reduce((t, r) => t + r.cost[key], 0);
   const table = reportTable(
-    ["車両ID", "車種", "ナンバー", "稼働状態", "自動車税", "保険料", "修理費", "定期点検費", "合計（円）"],
-    rows.map(({ vehicle, cost }) => [vehicle.id, vehicle.model, vehicle.plate, vehicle.status, cost.tax, cost.insurance, cost.repair, cost.inspection, cost.total]),
-    ["合計", `${rows.length}台`, "", "", total("tax"), total("insurance"), total("repair"), total("inspection"), total("total")]
+    ["車両ID", "車種", "ナンバー", "稼働状態", "車の年数", "自動車税", "保険料", "修理費", "定期点検費", "合計（円）"],
+    rows.map(({ vehicle, cost }) => [vehicle.id, vehicle.model, vehicle.plate, vehicle.status, vehicleAge(vehicle.firstRegistration) || "—", cost.tax, cost.insurance, cost.repair, cost.inspection, cost.total]),
+    ["合計", `${rows.length}台`, "", "", "", total("tax"), total("insurance"), total("repair"), total("inspection"), total("total")]
   );
   // 売却済・廃車なのに費用がかかっている車は、薄くせずに目立たせたいので行に印を付ける
   table.querySelectorAll("tbody tr").forEach((tr, i) => {
@@ -1540,8 +1569,8 @@ document.getElementById("cost-csv").addEventListener("click", () => {
     ["作成日", todayString().replace(/-/g, "/")],
     ["注記", "保険料は、その年度に契約期間がかかっていれば、今の契約の年額で数えています"],
     [],
-    ["車両ID", "これまでの管理番号", "車種", "ナンバー", "使用部署", "稼働状態", "自動車税（円）", "保険料（円）", "修理費（円）", "定期点検費（円）", "合計（円）"],
-    ...rows.map(({ vehicle, cost }) => [vehicle.id, vehicle.legacyNumber || "", vehicle.model, vehicle.plate, vehicle.dept, vehicle.status, cost.tax, cost.insurance, cost.repair, cost.inspection, cost.total]),
+    ["車両ID", "これまでの管理番号", "車種", "ナンバー", "使用部署", "稼働状態", "車の年数（年）", "自動車税（円）", "保険料（円）", "修理費（円）", "定期点検費（円）", "合計（円）"],
+    ...rows.map(({ vehicle, cost }) => [vehicle.id, vehicle.legacyNumber || "", vehicle.model, vehicle.plate, vehicle.dept, vehicle.status, vehicleAgeYears(vehicle.firstRegistration) ?? "", cost.tax, cost.insurance, cost.repair, cost.inspection, cost.total]),
   ];
   downloadText(`車両カルテ_年間の車両費_${fy}年度.csv`, toCsv(csv));
   showToast(`${rows.length}台分の年間の車両費を書き出しました。`);
@@ -1875,6 +1904,7 @@ function getVehicleExpiries(vehicle) {
   return [
     ["車検満了日", vehicle.shakenExpiresAt, "車検を受けたら、新しい満了日に更新してください。"],
     ["保険の契約終了日", insurance.active && insurance.period ? insurance.period.end : "", "保険を更新したら、新しい契約期間を入力してください。"],
+    ["自賠責保険の期限", vehicle.jibaisekiExpiresAt, "自賠責保険を更新したら、新しい期限を入力してください。"],
   ]
     .filter(([, date]) => date)
     .map(([label, date, renewText]) => ({ label, days: daysUntil(date), renewText }))
@@ -1964,7 +1994,7 @@ function renderExpiryList(listId, countId, items, dateLabel) {
     return;
   }
 
-  items.forEach(({ vehicle, date, days }) => {
+  items.forEach(({ vehicle, date, days, label }) => {
     const li = document.createElement("li");
     const row = document.createElement("button");
     row.type = "button";
@@ -1980,7 +2010,7 @@ function renderExpiryList(listId, countId, items, dateLabel) {
     name.textContent = vehicle.model || "（車種未入力）";
     const sub = document.createElement("div");
     sub.className = "sub";
-    sub.textContent = `${[vehicle.dept, vehicle.usage].filter(Boolean).join(" ／ ")}　${dateLabel}：${formatDate(date)}`;
+    sub.textContent = `${[vehicle.dept, vehicle.usage].filter(Boolean).join(" ／ ")}　${label || dateLabel}：${formatDate(date)}`;
     main.appendChild(id);
     main.appendChild(name);
     main.appendChild(sub);
@@ -2129,9 +2159,12 @@ function renderDashboard() {
   document.getElementById("start-sample").hidden = typeof addSampleVehicles !== "function";
   const owned = vehicles.filter((v) => !isRetired(v) && !isCancelled(v));
 
-  const insuranceItems = getExpiringVehicles(vehicles, (v) =>
-    v.insurance && v.insurance.active && v.insurance.period ? v.insurance.period.end : ""
-  );
+  // 任意保険と自賠責保険を、1つのリストにまとめる（どちらの期限かは行に書く）
+  const insuranceItems = [
+    ...getExpiringVehicles(vehicles, (v) => (v.insurance && v.insurance.active && v.insurance.period ? v.insurance.period.end : ""))
+      .map((item) => ({ ...item, label: "保険終了日" })),
+    ...getExpiringVehicles(vehicles, (v) => v.jibaisekiExpiresAt).map((item) => ({ ...item, label: "自賠責の期限" })),
+  ].sort((a, b) => a.days - b.days);
   const shakenItems = getExpiringVehicles(vehicles, (v) => v.shakenExpiresAt);
   const flagged = vehicles
     .map((v) => ({ vehicle: v, issues: getVehicleIssues(v, vehicles) }))
@@ -2555,6 +2588,9 @@ function vehicleExportRows(vehicles, allVehicles) {
       status: v.status,
       shakenExpiresAt: slash(v.shakenExpiresAt),
       inspectionMonths: v.inspectionMonths || "",
+      jibaisekiExpiresAt: slash(v.jibaisekiExpiresAt),
+      firstRegistration: v.firstRegistration ? v.firstRegistration.replace("-", "/") : "",
+      condition: v.condition || "",
       ownership: v.ownership,
       purchaseDate: slash(v.purchaseDate),
       leaseStart: slash(lease.start),
